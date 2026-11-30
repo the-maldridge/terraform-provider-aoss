@@ -100,7 +100,12 @@ func ParseRunningConfigInterfaces(output string) (map[int]InterfaceConfig, error
 func BuildInterfaceConfig(current, desired *InterfaceConfig) string {
 	lines := []string{fmt.Sprintf("interface %d", desired.Port)}
 	if current != nil {
-		if desired.Name != current.Name {
+		switch {
+		case desired.Name == current.Name:
+		case desired.Name == "":
+			// The switch rejects `name ""`; clearing takes `no name`.
+			lines = append(lines, "no name")
+		default:
 			lines = append(lines, fmt.Sprintf("name %q", desired.Name))
 		}
 		if desired.Shutdown != current.Shutdown {

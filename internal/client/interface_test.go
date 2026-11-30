@@ -126,6 +126,16 @@ func TestBuildInterfaceConfig(t *testing.T) {
 			desired: &InterfaceConfig{Port: 24, Name: "NEW"},
 			want:    "interface 24\nname \"NEW\"\nexit",
 		},
+		"name cleared": {
+			current: &InterfaceConfig{Port: 24, Name: "OLD"},
+			desired: &InterfaceConfig{Port: 24},
+			want:    "interface 24\nno name\nexit",
+		},
+		"name cleared and shut down": {
+			current: &InterfaceConfig{Port: 7, Name: "OLD"},
+			desired: &InterfaceConfig{Port: 7, Shutdown: true},
+			want:    "interface 7\nno name\ndisable\nexit",
+		},
 		"shutdown on": {
 			current: &InterfaceConfig{Port: 5},
 			desired: &InterfaceConfig{Port: 5, Shutdown: true},
