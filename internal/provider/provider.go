@@ -3,70 +3,120 @@ package provider
 import (
 	"context"
 	"fmt"
+	"os"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/provider"
+	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
 // Config holds the validated provider configuration, shared with resources
-// and data sources via schema.ResourceData.
+// and data sources through their Configure calls.
 type Config struct {
 	Host     string
 	Username string
 	Password string
 }
 
-func New(version string) func() *schema.Provider {
-	return func() *schema.Provider {
-		return &schema.Provider{
-			Schema: map[string]*schema.Schema{
-				"host": {
-					Type:        schema.TypeString,
-					Required:    true,
-					Description: "The hostname or IP address of the switch to configure.",
-					DefaultFunc: schema.EnvDefaultFunc("AOSS_HOST", nil),
-				},
-				"username": {
-					Type:        schema.TypeString,
-					Required:    true,
-					Description: "The username used to authenticate to the switch.",
-					DefaultFunc: schema.EnvDefaultFunc("AOSS_USERNAME", nil),
-				},
-				"password": {
-					Type:        schema.TypeString,
-					Required:    true,
-					Sensitive:   true,
-					Description: "The password used to authenticate to the switch.",
-					DefaultFunc: schema.EnvDefaultFunc("AOSS_PASSWORD", nil),
-				},
-			},
-			ResourcesMap: map[string]*schema.Resource{
-				"aoss_hostname":        aossHostnameResource(),
-				"aoss_interface":       aossInterfaceResource(),
-				"aoss_management_vlan": aossManagementVLANResource(),
-				"aoss_primary_vlan":    aossPrimaryVLANResource(),
-				"aoss_trunk":           aossTrunkResource(),
-				"aoss_vlan":            aossVLANResource(),
-			},
-			DataSourcesMap: map[string]*schema.Resource{
-				"aoss_interfaces": aossInterfacesDataSource(),
-				"aoss_version":    aossVersionDataSource(),
-			},
-			ConfigureContextFunc: providerConfigure,
-		}
+var _ provider.Provider = (*aossProvider)(nil)
+
+type aossProvider struct {
+	version string
+}
+
+type providerModel struct {
+	Host     types.String `tfsdk:"host"`
+	Username types.String `tfsdk:"username"`
+	Password types.String `tfsdk:"password"`
+}
+
+// New returns a constructor for the provider, as providerserver expects.
+func New(version string) func() provider.Provider {
+	return func() provider.Provider {
+		return &aossProvider{version: version}
 	}
 }
 
-func providerConfigure(_ context.Context, d *schema.ResourceData) (any, diag.Diagnostics) {
+func (p *aossProvider) Metadata(_ context.Context, _ provider.MetadataRequest, resp *provider.MetadataResponse) {
+	resp.TypeName = "aoss"
+	resp.Version = p.version
+}
+
+func (p *aossProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp *provider.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		Attributes: map[string]schema.Attribute{
+			"host": schema.StringAttribute{
+				Optional:    true,
+				Description: "The hostname or IP address of the switch to configure. May also be set with the AOSS_HOST environment variable.",
+			},
+			"username": schema.StringAttribute{
+				Optional:    true,
+				Description: "The username used to authenticate to the switch. May also be set with the AOSS_USERNAME environment variable.",
+			},
+			"password": schema.StringAttribute{
+				Optional:    true,
+				Sensitive:   true,
+				Description: "The password used to authenticate to the switch. May also be set with the AOSS_PASSWORD environment variable.",
+			},
+		},
+	}
+}
+
+func (p *aossProvider) Configure(ctx context.Context, req provider.ConfigureRequest, resp *provider.ConfigureResponse) {
+	var m providerModel
+	resp.Diagnostics.Append(req.Config.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+
+	// value returns the configured value, falling back to the environment
+	// when the attribute is not set in configuration.
+	value := func(attr string, v types.String, env string) string {
+		if v.IsUnknown() {
+			resp.Diagnostics.AddAttributeError(path.Root(attr), "Unknown provider configuration",
+				fmt.Sprintf("%s is not known until apply; the provider needs it to connect to the switch. Set it statically or via the %s environment variable.", attr, env))
+			return ""
+		}
+		if v.IsNull() {
+			return os.Getenv(env)
+		}
+		return v.ValueString()
+	}
 	cfg := &Config{
-		Host:     d.Get("host").(string),
-		Username: d.Get("username").(string),
-		Password: d.Get("password").(string),
+		Host:     value("host", m.Host, "AOSS_HOST"),
+		Username: value("username", m.Username, "AOSS_USERNAME"),
+		Password: value("password", m.Password, "AOSS_PASSWORD"),
+	}
+	if resp.Diagnostics.HasError() {
+		return
 	}
 	if err := cfg.validate(); err != nil {
-		return nil, diag.FromErr(err)
+		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
+		return
 	}
-	return cfg, nil
+	resp.ResourceData = cfg
+	resp.DataSourceData = cfg
+}
+
+func (p *aossProvider) Resources(context.Context) []func() resource.Resource {
+	return []func() resource.Resource{
+		NewHostnameResource,
+		NewInterfaceResource,
+		NewManagementVLANResource,
+		NewPrimaryVLANResource,
+		NewTrunkResource,
+		NewVLANResource,
+	}
+}
+
+func (p *aossProvider) DataSources(context.Context) []func() datasource.DataSource {
+	return []func() datasource.DataSource{
+		NewInterfacesDataSource,
+		NewVersionDataSource,
+	}
 }
 
 func (c *Config) validate() error {

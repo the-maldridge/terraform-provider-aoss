@@ -1,7 +1,6 @@
 package provider
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -42,19 +41,7 @@ func TestValidateVLANID(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, errs := validateVLANID(tc.value, "vlan_id")
-			if tc.wantErr {
-				if len(errs) == 0 {
-					t.Fatalf("expected error, got nil")
-				}
-				if !strings.Contains(errs[0].Error(), tc.errMsg) {
-					t.Fatalf("expected error containing %q, got %q", tc.errMsg, errs[0].Error())
-				}
-				return
-			}
-			if len(errs) != 0 {
-				t.Fatalf("unexpected error: %s", errs[0].Error())
-			}
+			checkDiags(t, int64Diags(vlanIDValidator(), "vlan_id", int64(tc.value)), tc.wantErr, tc.errMsg)
 		})
 	}
 }

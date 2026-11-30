@@ -1,10 +1,8 @@
 package provider
 
 import (
-	"strings"
+	"reflect"
 	"testing"
-
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 )
 
 func TestValidateTrunkName(t *testing.T) {
@@ -40,19 +38,7 @@ func TestValidateTrunkName(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, errs := validateTrunkName(tc.value, "name")
-			if tc.wantErr {
-				if len(errs) == 0 {
-					t.Fatalf("expected error, got nil")
-				}
-				if !strings.Contains(errs[0].Error(), tc.errMsg) {
-					t.Fatalf("expected error containing %q, got %q", tc.errMsg, errs[0].Error())
-				}
-				return
-			}
-			if len(errs) != 0 {
-				t.Fatalf("unexpected error: %s", errs[0].Error())
-			}
+			checkDiags(t, stringDiags(trunkNameValidator(), "name", tc.value), tc.wantErr, tc.errMsg)
 		})
 	}
 }
@@ -74,53 +60,37 @@ func TestValidateTrunkMode(t *testing.T) {
 		"wrong mode": {
 			value:   "802.3ad",
 			wantErr: true,
-			errMsg:  `must be "trunk" or "lacp"`,
+			errMsg:  `value must be one of`,
 		},
 		"uppercase": {
 			value:   "LACP",
 			wantErr: true,
-			errMsg:  `must be "trunk" or "lacp"`,
+			errMsg:  `value must be one of`,
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, errs := validateTrunkMode(tc.value, "mode")
-			if tc.wantErr {
-				if len(errs) == 0 {
-					t.Fatalf("expected error, got nil")
-				}
-				if !strings.Contains(errs[0].Error(), tc.errMsg) {
-					t.Fatalf("expected error containing %q, got %q", tc.errMsg, errs[0].Error())
-				}
-				return
-			}
-			if len(errs) != 0 {
-				t.Fatalf("unexpected error: %s", errs[0].Error())
-			}
+			checkDiags(t, stringDiags(trunkModeValidator(), "mode", tc.value), tc.wantErr, tc.errMsg)
 		})
 	}
 }
 
-func TestTrunkResourceSchema(t *testing.T) {
-	// Read converts the parser's []string output to ints and sets it
-	// into the TypeInt set; verify the round trip.
-	nums, err := trunkReadPorts([]string{"9", "10"})
+func TestTrunkPortConversion(t *testing.T) {
+	// Read converts the parser's []string output to int64s for the ports
+	// set; write converts them back to sorted canonical references.
+	nums, err := trunkReadPorts([]string{"10", "9"})
 	if err != nil {
 		t.Fatalf("trunkReadPorts: %v", err)
 	}
-	d := schema.TestResourceDataRaw(t, aossTrunkResource().Schema, nil)
-	if err := d.Set("ports", nums); err != nil {
-		t.Fatalf("Set ports: %v", err)
+	if want := []int64{10, 9}; !reflect.DeepEqual(nums, want) {
+		t.Fatalf("trunkReadPorts = %v, want %v", nums, want)
 	}
-	got := d.Get("ports").(*schema.Set).List()
-	if len(got) != 2 {
-		t.Fatalf("ports = %v", got)
+	if got, want := trunkPortSet(nums), []string{"9", "10"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("trunkPortSet = %v, want %v", got, want)
 	}
-	for _, v := range got {
-		if _, ok := v.(int); !ok {
-			t.Fatalf("port %v is %T, want int", v, v)
-		}
+	if _, err := trunkReadPorts([]string{"Trk1"}); err == nil {
+		t.Fatal("trunkReadPorts accepted a non-numeric port")
 	}
 }
 
@@ -156,19 +126,7 @@ func TestValidateTrunkPort(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, errs := validateTrunkPort(tc.value, "ports")
-			if tc.wantErr {
-				if len(errs) == 0 {
-					t.Fatalf("expected error, got nil")
-				}
-				if !strings.Contains(errs[0].Error(), tc.errMsg) {
-					t.Fatalf("expected error containing %q, got %q", tc.errMsg, errs[0].Error())
-				}
-				return
-			}
-			if len(errs) != 0 {
-				t.Fatalf("unexpected error: %s", errs[0].Error())
-			}
+			checkDiags(t, int64Diags(portValidator(), "ports", int64(tc.value)), tc.wantErr, tc.errMsg)
 		})
 	}
 }

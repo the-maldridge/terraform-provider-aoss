@@ -69,19 +69,7 @@ func TestValidateHostname(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			_, errs := validateHostname(tc.value, "hostname")
-			if tc.wantErr {
-				if len(errs) == 0 {
-					t.Fatalf("expected error, got nil")
-				}
-				if !strings.Contains(errs[0].Error(), tc.errMsg) {
-					t.Fatalf("expected error containing %q, got %q", tc.errMsg, errs[0].Error())
-				}
-				return
-			}
-			if len(errs) != 0 {
-				t.Fatalf("unexpected error: %s", errs[0].Error())
-			}
+			checkDiags(t, stringDiags(stringFunc{check: validateHostname}, "hostname", tc.value), tc.wantErr, tc.errMsg)
 		})
 	}
 }

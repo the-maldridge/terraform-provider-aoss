@@ -4,86 +4,84 @@ import (
 	"context"
 	"fmt"
 	"regexp"
-	"sync"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/the-maldridge/terraform-provider-aoss/internal/client"
 )
 
 var hostnameRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$`)
 
-func aossHostnameResource() *schema.Resource {
-	return &schema.Resource{
-		Description:   "Manages the switch hostname.",
-		CreateContext: aossHostnameWrite,
-		ReadContext:   aossHostnameRead,
-		UpdateContext: aossHostnameWrite,
-		DeleteContext: aossHostnameDelete,
-		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
-		},
-		Schema: map[string]*schema.Schema{
-			"hostname": {
-				Type:         schema.TypeString,
-				Required:     true,
-				ValidateFunc: validateHostname,
-				Description:  "The hostname to configure on the switch.",
+var (
+	_ resource.ResourceWithConfigure   = (*hostnameResource)(nil)
+	_ resource.ResourceWithImportState = (*hostnameResource)(nil)
+)
+
+type hostnameResource struct {
+	cfg *Config
+}
+
+type hostnameModel struct {
+	ID       types.String `tfsdk:"id"`
+	Hostname types.String `tfsdk:"hostname"`
+}
+
+// NewHostnameResource returns the aoss_hostname resource.
+func NewHostnameResource() resource.Resource {
+	return &hostnameResource{}
+}
+
+func (r *hostnameResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_hostname"
+}
+
+func (r *hostnameResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		Description: "Manages the switch hostname.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:    true,
+				Description: "The configured hostname.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+			},
+			"hostname": schema.StringAttribute{
+				Required:    true,
+				Description: "The hostname to configure on the switch.",
+				Validators: []validator.String{
+					stringFunc{desc: "must be a valid hostname", check: validateHostname},
+				},
 			},
 		},
 	}
 }
 
-func validateHostname(v any, k string) ([]string, []error) {
-	name, ok := v.(string)
-	if !ok {
-		return nil, []error{fmt.Errorf("%s must be a string", k)}
-	}
+func (r *hostnameResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	r.cfg = providerConfig(req.ProviderData, &resp.Diagnostics)
+}
+
+func (r *hostnameResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
+}
+
+func validateHostname(name string) error {
 	if name == "" {
-		return nil, []error{fmt.Errorf("%s must not be empty", k)}
+		return fmt.Errorf("must not be empty")
 	}
 	if len(name) > 63 {
-		return nil, []error{fmt.Errorf("%s must be 63 characters or fewer (got %d)", k, len(name))}
+		return fmt.Errorf("must be 63 characters or fewer (got %d)", len(name))
 	}
 	if !hostnameRe.MatchString(name) {
-		return nil, []error{fmt.Errorf("%s %q must start and end with an alphanumeric character and contain only letters, digits, dots, underscores, and hyphens", k, name)}
+		return fmt.Errorf("%q must start and end with an alphanumeric character and contain only letters, digits, dots, underscores, and hyphens", name)
 	}
-	return nil, nil
-}
-
-// switchMu serializes all switch sessions. The device accepts only a
-// small number of concurrent SSH sessions, and terraform runs resource
-// operations in parallel, so at most one session is open at a time: the
-// lock is taken in openSwitch and released in closeSwitch.
-var switchMu sync.Mutex
-
-// openSwitch builds and opens a client from the provider configuration.
-// Callers must release the session with closeSwitch.
-func openSwitch(ctx context.Context, cfg *Config) (*client.Client, error) {
-	switchMu.Lock()
-	cl, err := client.New(client.ClientConfig{
-		Host:     cfg.Host,
-		Username: cfg.Username,
-		Password: cfg.Password,
-	})
-	if err != nil {
-		switchMu.Unlock()
-		return nil, err
-	}
-	if err := cl.Open(ctx); err != nil {
-		_ = cl.Close(ctx)
-		switchMu.Unlock()
-		return nil, err
-	}
-	return cl, nil
-}
-
-// closeSwitch closes the session and releases switchMu.
-func closeSwitch(ctx context.Context, cl *client.Client) error {
-	err := cl.Close(ctx)
-	switchMu.Unlock()
-	return err
+	return nil
 }
 
 // readHostname fetches the hostname currently set on the switch.
@@ -99,51 +97,67 @@ func readHostname(ctx context.Context, cl *client.Client) (string, error) {
 	return cfg.Hostname, nil
 }
 
-func aossHostnameDelete(_ context.Context, d *schema.ResourceData, _ any) diag.Diagnostics {
-	// No device-side command: removing the resource only drops it from
-	// state. The switch keeps its current hostname.
+func (r *hostnameResource) write(ctx context.Context, m *hostnameModel) error {
+	name := m.Hostname.ValueString()
+	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+		_, err := cl.SendConfig(ctx, fmt.Sprintf(`hostname %q`, name))
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	m.ID = types.StringValue(name)
 	return nil
 }
 
-func aossHostnameRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	cfg := meta.(*Config)
-	cl, err := openSwitch(ctx, cfg)
-	if err != nil {
-		return diag.FromErr(err)
+func (r *hostnameResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m hostnameModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
-	defer func() {
-		_ = closeSwitch(ctx, cl)
-	}()
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("Error setting hostname", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
 
-	name, err := readHostname(ctx, cl)
+func (r *hostnameResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var m hostnameModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m); err != nil {
+		resp.Diagnostics.AddError("Error setting hostname", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *hostnameResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var name string
+	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+		var err error
+		name, err = readHostname(ctx, cl)
+		return err
+	})
 	if err != nil {
-		return diag.FromErr(err)
+		resp.Diagnostics.AddError("Error reading hostname", err.Error())
+		return
 	}
 	if name == "" {
 		// The switch has no hostname statement; treat as absent so an
 		// import or refresh of a removed resource does not error.
-		d.SetId("")
-		return nil
+		resp.State.RemoveResource(ctx)
+		return
 	}
-	d.SetId(name)
-	d.Set("hostname", name)
-	return nil
+	m := hostnameModel{ID: types.StringValue(name), Hostname: types.StringValue(name)}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
-func aossHostnameWrite(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	cfg := meta.(*Config)
-	name := d.Get("hostname").(string)
-	cl, err := openSwitch(ctx, cfg)
-	if err != nil {
-		return diag.FromErr(err)
-	}
-	defer func() {
-		_ = closeSwitch(ctx, cl)
-	}()
-
-	if _, err := cl.SendConfig(ctx, fmt.Sprintf(`hostname %q`, name)); err != nil {
-		return diag.FromErr(err)
-	}
-	d.SetId(name)
-	return nil
+func (r *hostnameResource) Delete(context.Context, resource.DeleteRequest, *resource.DeleteResponse) {
+	// No device-side command: removing the resource only drops it from
+	// state. The switch keeps its current hostname.
 }

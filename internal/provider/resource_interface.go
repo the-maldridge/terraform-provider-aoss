@@ -6,55 +6,93 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
-	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/the-maldridge/terraform-provider-aoss/internal/client"
 )
 
-func aossInterfaceResource() *schema.Resource {
-	return &schema.Resource{
-		Description:   "Manages a single physical port's interface configuration block: its name and shutdown state.",
-		CreateContext: aossInterfaceWrite,
-		ReadContext:   aossInterfaceRead,
-		UpdateContext: aossInterfaceWrite,
-		DeleteContext: aossInterfaceDelete,
-		Importer: &schema.ResourceImporter{
-			StateContext: schema.ImportStatePassthroughContext,
-		},
-		Schema: map[string]*schema.Schema{
-			"interface": {
-				Type:         schema.TypeInt,
-				Required:     true,
-				ForceNew:     true,
-				ValidateFunc: validateInterfaceNumber,
-				Description:  "The interface (port) number, between 1 and 255.",
+var (
+	_ resource.ResourceWithConfigure   = (*interfaceResource)(nil)
+	_ resource.ResourceWithImportState = (*interfaceResource)(nil)
+)
+
+type interfaceResource struct {
+	cfg *Config
+}
+
+type interfaceModel struct {
+	ID        types.String `tfsdk:"id"`
+	Interface types.Int64  `tfsdk:"interface"`
+	Name      types.String `tfsdk:"name"`
+	Shutdown  types.Bool   `tfsdk:"shutdown"`
+}
+
+// NewInterfaceResource returns the aoss_interface resource.
+func NewInterfaceResource() resource.Resource {
+	return &interfaceResource{}
+}
+
+// portValidator bounds a physical port number.
+func portValidator() validator.Int64 {
+	return int64validator.Between(1, client.MaxPort)
+}
+
+func (r *interfaceResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
+	resp.TypeName = req.ProviderTypeName + "_interface"
+}
+
+func (r *interfaceResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
+	resp.Schema = schema.Schema{
+		Description: "Manages a single physical port's interface configuration block: its name and shutdown state.",
+		Attributes: map[string]schema.Attribute{
+			"id": schema.StringAttribute{
+				Computed:    true,
+				Description: "The interface (port) number, as a string.",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
-			"name": {
-				Type:        schema.TypeString,
+			"interface": schema.Int64Attribute{
+				Required:    true,
+				Description: fmt.Sprintf("The interface (port) number, between 1 and %d.", client.MaxPort),
+				Validators:  []validator.Int64{portValidator()},
+				PlanModifiers: []planmodifier.Int64{
+					int64planmodifier.RequiresReplace(),
+				},
+			},
+			"name": schema.StringAttribute{
 				Optional:    true,
 				Computed:    true,
 				Description: "The name to assign to the port; empty for the default (no configured name).",
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
 			},
-			"shutdown": {
-				Type:        schema.TypeBool,
+			"shutdown": schema.BoolAttribute{
 				Optional:    true,
-				Default:     false,
+				Computed:    true,
+				Default:     booldefault.StaticBool(false),
 				Description: "Whether the port is administratively shut down.",
 			},
 		},
 	}
 }
 
-func validateInterfaceNumber(v any, k string) ([]string, []error) {
-	n, ok := v.(int)
-	if !ok {
-		return nil, []error{fmt.Errorf("%s must be an integer", k)}
-	}
-	if n < 1 || n > client.MaxPort {
-		return nil, []error{fmt.Errorf("%s must be a port number between 1 and %d (got %d)", k, client.MaxPort, n)}
-	}
-	return nil, nil
+func (r *interfaceResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
+	r.cfg = providerConfig(req.ProviderData, &resp.Diagnostics)
+}
+
+func (r *interfaceResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
 }
 
 // readInterfaces fetches the effective per-port configuration from the
@@ -87,81 +125,117 @@ func portExists(ctx context.Context, cl *client.Client, port int) (bool, error) 
 	return false, nil
 }
 
-func aossInterfaceRead(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	cfg := meta.(*Config)
-	id, err := strconv.Atoi(d.Id())
+// write moves the port to the planned configuration. When isNew is true
+// the port is assumed unconfigured, as the SDKv2 provider did on create.
+func (r *interfaceResource) write(ctx context.Context, m *interfaceModel, isNew bool) error {
+	id := int(m.Interface.ValueInt64())
+	if m.Name.IsUnknown() {
+		// Unset on create: the port gets no configured name.
+		m.Name = types.StringValue("")
+	}
+	desired := &client.InterfaceConfig{
+		Port:     id,
+		Name:     m.Name.ValueString(),
+		Shutdown: m.Shutdown.ValueBool(),
+	}
+	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+		var current *client.InterfaceConfig
+		if !isNew {
+			ifaces, err := readInterfaces(ctx, cl)
+			if err != nil {
+				return err
+			}
+			if iface, ok := ifaces[id]; ok {
+				current = &iface
+			}
+		}
+		block := client.BuildInterfaceConfig(current, desired)
+		if block == "" {
+			return nil
+		}
+		_, err := cl.SendConfig(ctx, block)
+		return err
+	})
 	if err != nil {
-		return diag.FromErr(fmt.Errorf("resource id %q is not a port number: %w", d.Id(), err))
+		return err
+	}
+	m.ID = types.StringValue(strconv.Itoa(id))
+	return nil
+}
+
+func (r *interfaceResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
+	var m interfaceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m, true); err != nil {
+		resp.Diagnostics.AddError("Error configuring interface", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *interfaceResource) Update(ctx context.Context, req resource.UpdateRequest, resp *resource.UpdateResponse) {
+	var m interfaceModel
+	resp.Diagnostics.Append(req.Plan.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if err := r.write(ctx, &m, false); err != nil {
+		resp.Diagnostics.AddError("Error configuring interface", err.Error())
+		return
+	}
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
+}
+
+func (r *interfaceResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
+	var m interfaceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	id, err := strconv.Atoi(m.ID.ValueString())
+	if err != nil {
+		resp.Diagnostics.AddError("Invalid resource id",
+			fmt.Sprintf("resource id %q is not a port number: %s", m.ID.ValueString(), err))
+		return
 	}
 
-	cl, err := openSwitch(ctx, cfg)
+	var (
+		exists bool
+		iface  client.InterfaceConfig
+	)
+	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+		var err error
+		exists, err = portExists(ctx, cl, id)
+		if err != nil || !exists {
+			return err
+		}
+		ifaces, err := readInterfaces(ctx, cl)
+		if err != nil {
+			return err
+		}
+		iface = ifaces[id]
+		return nil
+	})
 	if err != nil {
-		return diag.FromErr(err)
-	}
-	defer func() {
-		_ = closeSwitch(ctx, cl)
-	}()
-
-	exists, err := portExists(ctx, cl, id)
-	if err != nil {
-		return diag.FromErr(err)
+		resp.Diagnostics.AddError("Error reading interface", err.Error())
+		return
 	}
 	if !exists {
 		// The port is not present on this chassis; treat as absent so
 		// refresh or import of a removed port does not error.
-		d.SetId("")
-		return nil
+		resp.State.RemoveResource(ctx)
+		return
 	}
-
-	ifaces, err := readInterfaces(ctx, cl)
-	if err != nil {
-		return diag.FromErr(err)
+	m = interfaceModel{
+		ID:        types.StringValue(strconv.Itoa(id)),
+		Interface: types.Int64Value(int64(id)),
+		Name:      types.StringValue(iface.Name),
+		Shutdown:  types.BoolValue(iface.Shutdown),
 	}
-	iface := ifaces[id]
-	d.SetId(strconv.Itoa(id))
-	d.Set("interface", id)
-	d.Set("name", iface.Name)
-	d.Set("shutdown", iface.Shutdown)
-	return nil
-}
-
-func aossInterfaceWrite(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	cfg := meta.(*Config)
-	id := d.Get("interface").(int)
-	isNew := d.IsNewResource()
-	d.SetId(strconv.Itoa(id))
-
-	cl, err := openSwitch(ctx, cfg)
-	if err != nil {
-		return diag.FromErr(err)
-	}
-	defer func() {
-		_ = closeSwitch(ctx, cl)
-	}()
-
-	var current *client.InterfaceConfig
-	if !isNew {
-		ifaces, err := readInterfaces(ctx, cl)
-		if err != nil {
-			return diag.FromErr(err)
-		}
-		if iface, ok := ifaces[id]; ok {
-			current = &iface
-		}
-	}
-	desired := &client.InterfaceConfig{
-		Port:     id,
-		Name:     d.Get("name").(string),
-		Shutdown: d.Get("shutdown").(bool),
-	}
-	block := client.BuildInterfaceConfig(current, desired)
-	if block == "" {
-		return nil
-	}
-	if _, err := cl.SendConfig(ctx, block); err != nil {
-		return diag.FromErr(err)
-	}
-	return nil
+	resp.Diagnostics.Append(resp.State.Set(ctx, &m)...)
 }
 
 // buildInterfaceDeleteBlock returns the configuration that clears the
@@ -181,43 +255,48 @@ func buildInterfaceDeleteBlock(port int, current *client.InterfaceConfig) string
 	return fmt.Sprintf("interface %d\n%s\nexit", port, strings.Join(lines, "\n"))
 }
 
-func aossInterfaceDelete(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	cfg := meta.(*Config)
-	id, err := strconv.Atoi(d.Id())
-	if err != nil {
-		return diag.FromErr(fmt.Errorf("resource id %q is not a port number: %w", d.Id(), err))
+func (r *interfaceResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {
+	var m interfaceModel
+	resp.Diagnostics.Append(req.State.Get(ctx, &m)...)
+	if resp.Diagnostics.HasError() {
+		return
 	}
-	cl, err := openSwitch(ctx, cfg)
+	id, err := strconv.Atoi(m.ID.ValueString())
 	if err != nil {
-		return diag.FromErr(err)
+		resp.Diagnostics.AddError("Invalid resource id",
+			fmt.Sprintf("resource id %q is not a port number: %s", m.ID.ValueString(), err))
+		return
 	}
-	defer func() {
-		_ = closeSwitch(ctx, cl)
-	}()
-
-	ifaces, err := readInterfaces(ctx, cl)
-	if err != nil {
-		return diag.FromErr(err)
-	}
-	iface, ok := ifaces[id]
-	if !ok {
-		// No interface configuration to remove; the delete is idempotent.
+	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+		ifaces, err := readInterfaces(ctx, cl)
+		if err != nil {
+			return err
+		}
+		iface, ok := ifaces[id]
+		if !ok {
+			// No interface configuration to remove; the delete is
+			// idempotent.
+			return nil
+		}
+		block := buildInterfaceDeleteBlock(id, &iface)
+		if block == "" {
+			return nil
+		}
+		if _, err := cl.SendConfig(ctx, block); err != nil {
+			return err
+		}
+		// Verify the configuration is actually gone before reporting
+		// success.
+		after, err := readInterfaces(ctx, cl)
+		if err != nil {
+			return err
+		}
+		if _, stillThere := after[id]; stillThere {
+			return fmt.Errorf("interface %d still has configuration after delete", id)
+		}
 		return nil
-	}
-	block := buildInterfaceDeleteBlock(id, &iface)
-	if block == "" {
-		return nil
-	}
-	if _, err := cl.SendConfig(ctx, block); err != nil {
-		return diag.FromErr(err)
-	}
-	// Verify the configuration is actually gone before reporting success.
-	after, err := readInterfaces(ctx, cl)
+	})
 	if err != nil {
-		return diag.FromErr(err)
+		resp.Diagnostics.AddError("Error removing interface configuration", err.Error())
 	}
-	if _, stillThere := after[id]; stillThere {
-		return diag.FromErr(fmt.Errorf("interface %d still has configuration after delete", id))
-	}
-	return nil
 }

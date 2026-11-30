@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"flag"
+	"log"
 
-	"github.com/hashicorp/terraform-plugin-sdk/v2/plugin"
+	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 
 	"github.com/the-maldridge/terraform-provider-aoss/internal/provider"
 )
@@ -15,9 +17,11 @@ func main() {
 	flag.BoolVar(&debug, "debug", false, "set to true to run the provider with support for debuggers like delve")
 	flag.Parse()
 
-	plugin.Serve(&plugin.ServeOpts{
-		ProviderFunc: provider.New(version),
-		ProviderAddr: "registry.terraform.io/the-maldridge/aoss",
-		Debug:        debug,
+	err := providerserver.Serve(context.Background(), provider.New(version), providerserver.ServeOpts{
+		Address: "registry.terraform.io/the-maldridge/aoss",
+		Debug:   debug,
 	})
+	if err != nil {
+		log.Fatal(err)
+	}
 }
