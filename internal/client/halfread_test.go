@@ -18,6 +18,7 @@ func TestParsersRejectHalfReadLines(t *testing.T) {
 	stp := func(s string) error { _, err := ParseRunningConfigSTPPortPriorities(s); return err }
 	auth := func(s string) error { _, err := ParseRunningConfigAuthGroups(s); return err }
 	cmdAuth := func(s string) error { _, err := ParseRunningConfigCommandAuthorization(s); return err }
+	igmp := func(s string) error { _, err := ParseRunningConfigIGMP(s); return err }
 
 	tests := map[string]struct {
 		parse func(string) error
@@ -38,6 +39,7 @@ func TestParsersRejectHalfReadLines(t *testing.T) {
 		"local user name":    {auth, `aaa authentication local-user "moni` + "\n", `aaa authentication local-user "moni`},
 		"local user group 2": {auth, `aaa authentication local-user "monitor" group "read` + "\n", `aaa authentication local-user "monitor" group "read`},
 		"command auth":       {cmdAuth, "aaa authorization commands\n", "aaa authorization commands"},
+		"igmp":               {igmp, "igmp\n", "igmp"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -70,6 +72,7 @@ func TestParsersAcceptRealConfigs(t *testing.T) {
 		"stp":        func(s string) error { _, err := ParseRunningConfigSTPPortPriorities(s); return err },
 		"auth":       func(s string) error { _, err := ParseRunningConfigAuthGroups(s); return err },
 		"cmd auth":   func(s string) error { _, err := ParseRunningConfigCommandAuthorization(s); return err },
+		"igmp":       func(s string) error { _, err := ParseRunningConfigIGMP(s); return err },
 	} {
 		if err := parse(cfg); err != nil {
 			t.Errorf("%s: %v", name, err)

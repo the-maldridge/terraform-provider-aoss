@@ -15,18 +15,24 @@ import (
 func emulate(f *fakeSwitch, ignore ...string) {
 	f.onConfig = func(input string) {
 		rc := f.shows["show running-config"]
-		iface := "" // the interface block being configured, if any
+		block := "" // the interface or vlan block being configured, if any
 		for _, line := range strings.Split(input, "\n") {
-			if strings.HasPrefix(line, "interface ") {
-				iface = strings.TrimPrefix(line, "interface ")
+			if strings.HasPrefix(line, "interface ") || emuVLANHeaderRe.MatchString(line) {
+				block = line
 				continue
 			}
 			if line == "exit" {
-				iface = ""
+				block = ""
 				continue
 			}
-			if iface != "" {
-				rc = emulateInterfaceLine(rc, iface, line)
+			if block != "" {
+				skip := false
+				for _, ig := range ignore {
+					skip = skip || line == ig
+				}
+				if !skip {
+					rc = emulateBlockLine(rc, block, line)
+				}
 				continue
 			}
 			skip := false
@@ -44,6 +50,7 @@ func emulate(f *fakeSwitch, ignore ...string) {
 }
 
 var (
+	emuVLANHeaderRe  = regexp.MustCompile(`^vlan \d+$`)
 	emuSTPPriorityRe = regexp.MustCompile(`^spanning-tree (\S+) priority (\d+)$`)
 	emuCommunityRe   = regexp.MustCompile(`^(no )?snmp-server community "([^"]*)"(.*)$`)
 	emuSnoopVLANRe   = regexp.MustCompile(`^(no )?dhcp-snooping vlan (.+)$`)
@@ -69,6 +76,10 @@ func emulateLine(rc, line string) string {
 		return addRootLine(rc, line)
 	}
 	switch line {
+	case "igmp filter-unknown-mcast":
+		return addRootLine(rc, line)
+	case "no igmp filter-unknown-mcast":
+		return removeRootLine(rc, "igmp filter-unknown-mcast")
 	case "aaa authorization commands local":
 		return addRootLine(removeRootLinePrefix(rc, "aaa authorization commands "), line)
 	case "no aaa authorization commands":
@@ -136,11 +147,11 @@ func emulateLine(rc, line string) string {
 	return rc
 }
 
-// emulateInterfaceLine applies line inside "interface <name>": the block
-// is created if needed and dropped when it becomes empty.
-func emulateInterfaceLine(rc, name, line string) string {
+// emulateBlockLine applies line inside the block opened by header
+// ("interface Trk1", "vlan 25"): the block is created if needed and
+// dropped when it becomes empty.
+func emulateBlockLine(rc, header, line string) string {
 	lines := rootLinesOf(rc)
-	header := "interface " + name
 	start := -1
 	for i, l := range lines {
 		if l == header {

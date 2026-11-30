@@ -148,6 +148,7 @@ func (p *aossProvider) Resources(context.Context) []func() resource.Resource {
 		NewCommandAuthorizationResource,
 		NewDHCPSnoopingResource,
 		NewHostnameResource,
+		NewIGMPResource,
 		NewInterfaceResource,
 		NewManagementServicesResource,
 		NewManagementVLANResource,

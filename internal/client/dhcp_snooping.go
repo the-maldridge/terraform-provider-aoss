@@ -142,9 +142,9 @@ func joinInts(ids []int) string {
 	return strings.Join(parts, " ")
 }
 
-// intDiff returns the ids in desired but not current, and in current but
+// IntDiff returns the ids in desired but not current, and in current but
 // not desired, both sorted.
-func intDiff(current, desired []int) (add, remove []int) {
+func IntDiff(current, desired []int) (add, remove []int) {
 	cur := map[int]bool{}
 	for _, v := range current {
 		cur[v] = true
@@ -172,7 +172,7 @@ func intDiff(current, desired []int) (add, remove []int) {
 // enabled, and snooping is disabled before they are removed, so the
 // switch never enforces snooping without the trusted ports in place.
 func BuildDHCPSnoopingConfig(current, desired DHCPSnooping) string {
-	vlanAdd, vlanRemove := intDiff(current.VLANs, desired.VLANs)
+	vlanAdd, vlanRemove := IntDiff(current.VLANs, desired.VLANs)
 	trustAdd, trustRemove := MemberDiff(current.Trusted, desired.Trusted)
 
 	var lines []string

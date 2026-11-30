@@ -135,6 +135,26 @@ resource "aoss_hostname" "this" {
 }
 ```
 
+### `aoss_igmp`
+
+Manages IGMP: the VLANs with IGMP enabled (`ip igmp`) and whether
+multicast for unjoined groups is filtered (`igmp filter-unknown-mcast`,
+default off). Declare it once per switch. Every VLAN must already
+exist, because configuring IGMP on a missing VLAN would create it; the
+apply is refused otherwise, so reference `aoss_vlan` resources to get
+the ordering right. The filter is turned on after IGMP is enabled on
+VLANs and off before it is removed. Per-VLAN sub-settings (querier,
+static groups, per-port forward/blocked/fastleave) are not managed.
+Destroying the resource turns the filter off and IGMP off on every
+VLAN.
+
+```hcl
+resource "aoss_igmp" "this" {
+  filter_unknown_multicast = true
+  vlans                    = [aoss_vlan.media.vlan_id]
+}
+```
+
 ### `aoss_interface`
 
 Manages a single physical port's `interface <n>` configuration block.
