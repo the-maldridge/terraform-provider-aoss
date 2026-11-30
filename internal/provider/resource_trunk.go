@@ -108,7 +108,7 @@ func (r *trunkResource) ImportState(ctx context.Context, req resource.ImportStat
 
 // readTrunks fetches the effective per-trunk state from the running
 // configuration.
-func readTrunks(ctx context.Context, cl *client.Client) (map[string]client.TrunkConfig, error) {
+func readTrunks(ctx context.Context, cl *session) (map[string]client.TrunkConfig, error) {
 	output, err := cl.Show(ctx, "show running-config")
 	if err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (r *trunkResource) write(ctx context.Context, m *trunkModel, isNew bool, di
 		Ports: trunkPortSet(nums),
 		Mode:  m.Mode.ValueString(),
 	}
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		var current *client.TrunkConfig
 		if !isNew {
 			trunks, err := readTrunks(ctx, cl)
@@ -171,7 +171,7 @@ func (r *trunkResource) write(ctx context.Context, m *trunkModel, isNew bool, di
 		if line == "" {
 			return nil
 		}
-		_, err := cl.SendConfig(ctx, line)
+		err := cl.SendConfig(ctx, line)
 		return err
 	})
 	if err != nil {
@@ -214,7 +214,7 @@ func (r *trunkResource) Read(ctx context.Context, req resource.ReadRequest, resp
 		return
 	}
 	var trunks map[string]client.TrunkConfig
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		var err error
 		trunks, err = readTrunks(ctx, cl)
 		return err
@@ -256,7 +256,7 @@ func (r *trunkResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 		return
 	}
 	name := m.ID.ValueString()
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		trunks, err := readTrunks(ctx, cl)
 		if err != nil {
 			return err
@@ -267,7 +267,7 @@ func (r *trunkResource) Delete(ctx context.Context, req resource.DeleteRequest, 
 			// delete is idempotent.
 			return nil
 		}
-		if _, err := cl.SendConfig(ctx, "no trunk "+client.FormatMemberRange(trunk.Ports)); err != nil {
+		if err := cl.SendConfig(ctx, "no trunk "+client.FormatMemberRange(trunk.Ports)); err != nil {
 			return err
 		}
 		// Verify the trunk is actually gone before reporting success.

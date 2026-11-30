@@ -85,7 +85,7 @@ func validateHostname(name string) error {
 }
 
 // readHostname fetches the hostname currently set on the switch.
-func readHostname(ctx context.Context, cl *client.Client) (string, error) {
+func readHostname(ctx context.Context, cl *session) (string, error) {
 	output, err := cl.Show(ctx, "show running-config")
 	if err != nil {
 		return "", err
@@ -99,8 +99,8 @@ func readHostname(ctx context.Context, cl *client.Client) (string, error) {
 
 func (r *hostnameResource) write(ctx context.Context, m *hostnameModel) error {
 	name := m.Hostname.ValueString()
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
-		_, err := cl.SendConfig(ctx, fmt.Sprintf(`hostname %q`, name))
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
+		err := cl.SendConfig(ctx, fmt.Sprintf(`hostname %q`, name))
 		return err
 	})
 	if err != nil {
@@ -138,7 +138,7 @@ func (r *hostnameResource) Update(ctx context.Context, req resource.UpdateReques
 
 func (r *hostnameResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var name string
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		var err error
 		name, err = readHostname(ctx, cl)
 		return err

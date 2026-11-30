@@ -97,7 +97,7 @@ func (d *interfacesDataSource) Configure(_ context.Context, req datasource.Confi
 
 func (d *interfacesDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var list []interfaceListEntry
-	err := useSwitch(ctx, d.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, d.cfg, func(cl *session) error {
 		ifaceOut, err := cl.Show(ctx, "show interfaces")
 		if err != nil {
 			return err

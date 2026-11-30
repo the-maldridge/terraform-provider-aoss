@@ -3,65 +3,12 @@ package provider
 import (
 	"context"
 	"fmt"
-	"sync"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
-
-	"github.com/the-maldridge/terraform-provider-aoss/internal/client"
 )
-
-// switchMu serializes all switch sessions. The device accepts only a
-// small number of concurrent SSH sessions, and terraform runs resource
-// operations in parallel, so at most one session is open at a time: the
-// lock is taken in openSwitch and released in closeSwitch.
-var switchMu sync.Mutex
-
-// openSwitch builds and opens a client from the provider configuration.
-// Callers must release the session with closeSwitch.
-func openSwitch(ctx context.Context, cfg *Config) (*client.Client, error) {
-	switchMu.Lock()
-	cl, err := client.New(client.ClientConfig{
-		Host:     cfg.Host,
-		Username: cfg.Username,
-		Password: cfg.Password,
-	})
-	if err != nil {
-		switchMu.Unlock()
-		return nil, err
-	}
-	if err := cl.Open(ctx); err != nil {
-		_ = cl.Close(ctx)
-		switchMu.Unlock()
-		return nil, err
-	}
-	return cl, nil
-}
-
-// closeSwitch closes the session and releases switchMu.
-func closeSwitch(ctx context.Context, cl *client.Client) error {
-	err := cl.Close(ctx)
-	switchMu.Unlock()
-	return err
-}
-
-// useSwitch opens a session, runs fn against it, and closes the session.
-// It returns the error from opening the session or from fn.
-func useSwitch(ctx context.Context, cfg *Config, fn func(*client.Client) error) error {
-	if cfg == nil {
-		return fmt.Errorf("aoss: provider is not configured")
-	}
-	cl, err := openSwitch(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = closeSwitch(ctx, cl)
-	}()
-	return fn(cl)
-}
 
 // providerConfig extracts the provider configuration handed to a
 // resource or data source Configure call. It returns nil, without error,

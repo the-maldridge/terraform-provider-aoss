@@ -140,7 +140,7 @@ func memberRefs(ctx context.Context, s types.Set, diags *diag.Diagnostics) []str
 
 // readVLANs fetches the effective per-VLAN state from the running
 // configuration.
-func readVLANs(ctx context.Context, cl *client.Client) (map[int]client.VLANConfig, error) {
+func readVLANs(ctx context.Context, cl *session) (map[int]client.VLANConfig, error) {
 	output, err := cl.Show(ctx, "show running-config")
 	if err != nil {
 		return nil, err
@@ -167,7 +167,7 @@ func (r *vlanResource) write(ctx context.Context, m *vlanModel, isNew bool, diag
 	if diags.HasError() {
 		return
 	}
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		var current *client.VLANConfig
 		if !isNew {
 			vlans, err := readVLANs(ctx, cl)
@@ -182,7 +182,7 @@ func (r *vlanResource) write(ctx context.Context, m *vlanModel, isNew bool, diag
 		if block == "" {
 			return nil
 		}
-		_, err := cl.SendConfig(ctx, block)
+		err := cl.SendConfig(ctx, block)
 		return err
 	})
 	if err != nil {
@@ -231,7 +231,7 @@ func (r *vlanResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		return
 	}
 	var vlans map[int]client.VLANConfig
-	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err = useSwitch(ctx, r.cfg, func(cl *session) error {
 		var err error
 		vlans, err = readVLANs(ctx, cl)
 		return err
@@ -273,7 +273,7 @@ func (r *vlanResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 			fmt.Sprintf("resource id %q is not a VLAN id: %s", m.ID.ValueString(), err))
 		return
 	}
-	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err = useSwitch(ctx, r.cfg, func(cl *session) error {
 		vlans, err := readVLANs(ctx, cl)
 		if err != nil {
 			return err

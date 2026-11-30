@@ -97,7 +97,7 @@ func (r *interfaceResource) ImportState(ctx context.Context, req resource.Import
 
 // readInterfaces fetches the effective per-port configuration from the
 // running configuration.
-func readInterfaces(ctx context.Context, cl *client.Client) (map[int]client.InterfaceConfig, error) {
+func readInterfaces(ctx context.Context, cl *session) (map[int]client.InterfaceConfig, error) {
 	output, err := cl.Show(ctx, "show running-config")
 	if err != nil {
 		return nil, err
@@ -107,7 +107,7 @@ func readInterfaces(ctx context.Context, cl *client.Client) (map[int]client.Inte
 
 // portExists reports whether port is a physical port present on this
 // chassis, per the "show interfaces" summary.
-func portExists(ctx context.Context, cl *client.Client, port int) (bool, error) {
+func portExists(ctx context.Context, cl *session, port int) (bool, error) {
 	output, err := cl.Show(ctx, "show interfaces")
 	if err != nil {
 		return false, err
@@ -138,7 +138,7 @@ func (r *interfaceResource) write(ctx context.Context, m *interfaceModel, isNew 
 		Name:     m.Name.ValueString(),
 		Shutdown: m.Shutdown.ValueBool(),
 	}
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		var current *client.InterfaceConfig
 		if !isNew {
 			ifaces, err := readInterfaces(ctx, cl)
@@ -153,7 +153,7 @@ func (r *interfaceResource) write(ctx context.Context, m *interfaceModel, isNew 
 		if block == "" {
 			return nil
 		}
-		_, err := cl.SendConfig(ctx, block)
+		err := cl.SendConfig(ctx, block)
 		return err
 	})
 	if err != nil {
@@ -206,7 +206,7 @@ func (r *interfaceResource) Read(ctx context.Context, req resource.ReadRequest, 
 		exists bool
 		iface  client.InterfaceConfig
 	)
-	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err = useSwitch(ctx, r.cfg, func(cl *session) error {
 		var err error
 		exists, err = portExists(ctx, cl, id)
 		if err != nil || !exists {
@@ -267,7 +267,7 @@ func (r *interfaceResource) Delete(ctx context.Context, req resource.DeleteReque
 			fmt.Sprintf("resource id %q is not a port number: %s", m.ID.ValueString(), err))
 		return
 	}
-	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err = useSwitch(ctx, r.cfg, func(cl *session) error {
 		ifaces, err := readInterfaces(ctx, cl)
 		if err != nil {
 			return err
@@ -282,7 +282,7 @@ func (r *interfaceResource) Delete(ctx context.Context, req resource.DeleteReque
 		if block == "" {
 			return nil
 		}
-		if _, err := cl.SendConfig(ctx, block); err != nil {
+		if err := cl.SendConfig(ctx, block); err != nil {
 			return err
 		}
 		// Verify the configuration is actually gone before reporting

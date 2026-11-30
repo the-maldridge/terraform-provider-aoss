@@ -19,12 +19,22 @@ type Config struct {
 	Host     string
 	Username string
 	Password string
+
+	// cache holds show output shared by every resource and data source of
+	// this provider instance; see showCache. Created on first use.
+	cache *showCache
+	// dial opens a switch session; nil means dialSwitch. Tests replace it
+	// with a fake switch.
+	dial func(context.Context, *Config) (switchClient, error)
 }
 
 var _ provider.Provider = (*aossProvider)(nil)
 
 type aossProvider struct {
 	version string
+	// dial, when set, replaces dialSwitch for every session; tests use it
+	// to serve the provider against a fake switch.
+	dial func(context.Context, *Config) (switchClient, error)
 }
 
 type providerModel struct {
@@ -89,6 +99,7 @@ func (p *aossProvider) Configure(ctx context.Context, req provider.ConfigureRequ
 		Host:     value("host", m.Host, "AOSS_HOST"),
 		Username: value("username", m.Username, "AOSS_USERNAME"),
 		Password: value("password", m.Password, "AOSS_PASSWORD"),
+		dial:     p.dial,
 	}
 	if resp.Diagnostics.HasError() {
 		return

@@ -67,7 +67,7 @@ func (d *versionDataSource) Configure(_ context.Context, req datasource.Configur
 
 func (d *versionDataSource) Read(ctx context.Context, _ datasource.ReadRequest, resp *datasource.ReadResponse) {
 	var ver client.Version
-	err := useSwitch(ctx, d.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, d.cfg, func(cl *session) error {
 		output, err := cl.Show(ctx, "show version")
 		if err != nil {
 			return err

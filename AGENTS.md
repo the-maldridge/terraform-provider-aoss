@@ -17,8 +17,9 @@ after v0.0.2.
 - `main.go`: plugin entry point (`-debug` flag for delve).
 - `internal/provider/`: Terraform schema and CRUD, one file per resource or
   data source (`resource_<name>.go`, `datasource_<name>.go`). Registered in
-  `provider.go`. `helpers.go` holds the session lock, `useSwitch`, the
-  `stringFunc` validator adapter and set conversion helpers.
+  `provider.go`. `session.go` holds the session lock, `useSwitch` and the
+  per-provider show cache. `helpers.go` holds the `stringFunc` validator
+  adapter and set conversion helpers.
   `aoss_management_vlan` and `aoss_primary_vlan` share
   `resource_singleton_vlan.go`.
 - `internal/client/`: everything that touches the switch.
@@ -59,11 +60,18 @@ Requires Go per `go.mod` (1.26+). Tests need no switch or credentials; run
 
 1. Each resource is a struct holding the provider `*Config` (set in
    `Configure` via `providerConfig`) and a model struct with `tfsdk` tags.
-2. All switch access goes through `useSwitch(ctx, cfg, func(cl) error)`,
-   which takes the global `switchMu` lock, opens a session and closes it.
+2. All switch access goes through `useSwitch(ctx, cfg, func(cl *session) error)`,
+   which takes the global `switchMu` lock and hands you a `*session`.
    Only one session is open at a time because the switch allows very few
    concurrent SSH sessions and Terraform runs operations in parallel. Never
    open a client any other way inside the provider.
+   - `session.Show` output is cached per provider instance (one plan or
+     apply), so a refresh of N resources logs in and fetches
+     `show running-config` once instead of N times. SSH is opened only on
+     a cache miss.
+   - `session.SendConfig` and `session.RemoveVLAN` clear the cache before
+     touching the switch. Any new mutating operation must go through a
+     `session` method that does the same, or later reads will be stale.
 3. Reads run `show running-config` (or another `show`) and parse it with
    the `client.Parse*` functions. The running config is the source of truth.
    If the object is gone, call `resp.State.RemoveResource(ctx)`. Read takes

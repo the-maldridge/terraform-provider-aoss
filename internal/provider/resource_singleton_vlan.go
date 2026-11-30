@@ -77,7 +77,7 @@ func (r *singletonVLANResource) ImportState(ctx context.Context, req resource.Im
 
 // read fetches the VLAN id currently set by the statement. A return value
 // of 0 means the switch has no such statement.
-func (r *singletonVLANResource) read(ctx context.Context, cl *client.Client) (int, error) {
+func (r *singletonVLANResource) read(ctx context.Context, cl *session) (int, error) {
 	output, err := cl.Show(ctx, "show running-config")
 	if err != nil {
 		return 0, err
@@ -95,8 +95,8 @@ func (r *singletonVLANResource) read(ctx context.Context, cl *client.Client) (in
 
 func (r *singletonVLANResource) write(ctx context.Context, m *singletonVLANModel) error {
 	id := m.VLANID.ValueInt64()
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
-		_, err := cl.SendConfig(ctx, fmt.Sprintf("%s %d", r.keyword, id))
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
+		err := cl.SendConfig(ctx, fmt.Sprintf("%s %d", r.keyword, id))
 		return err
 	})
 	if err != nil {
@@ -134,7 +134,7 @@ func (r *singletonVLANResource) Update(ctx context.Context, req resource.UpdateR
 
 func (r *singletonVLANResource) Read(ctx context.Context, req resource.ReadRequest, resp *resource.ReadResponse) {
 	var id int
-	err := useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err := useSwitch(ctx, r.cfg, func(cl *session) error {
 		var err error
 		id, err = r.read(ctx, cl)
 		return err
@@ -168,7 +168,7 @@ func (r *singletonVLANResource) Delete(ctx context.Context, req resource.DeleteR
 			fmt.Sprintf("resource id %q is not a VLAN id: %s", m.ID.ValueString(), err))
 		return
 	}
-	err = useSwitch(ctx, r.cfg, func(cl *client.Client) error {
+	err = useSwitch(ctx, r.cfg, func(cl *session) error {
 		current, err := r.read(ctx, cl)
 		if err != nil {
 			return err
@@ -178,7 +178,7 @@ func (r *singletonVLANResource) Delete(ctx context.Context, req resource.DeleteR
 			// delete is idempotent.
 			return nil
 		}
-		if _, err := cl.SendConfig(ctx, fmt.Sprintf("no %s %d", r.keyword, id)); err != nil {
+		if err := cl.SendConfig(ctx, fmt.Sprintf("no %s %d", r.keyword, id)); err != nil {
 			return err
 		}
 		// Verify the statement is actually gone before reporting success.
