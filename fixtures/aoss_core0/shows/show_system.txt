@@ -1,0 +1,21 @@
+ Status and Counters - General System Information
+
+  System Name        : core0
+  System Contact     :
+  System Location    :
+
+  MAC Age Time (sec) : 300
+
+  Time Zone          : 0
+  Daylight Time Rule : None
+
+  Software revision  : YA.16.11.0026        Base MAC Addr      : e0071b-9715a0
+  ROM Version        : YA.15.20             Serial Number      : CN68FP41RN
+
+  Up Time            : 4 days               Memory   - Total   : 67,108,864
+  CPU Util (%)       : 63                              Free    : 37,092,380
+
+  IP Mgmt  - Pkts Rx : 846,664              Packet   - Total   : 3022
+             Pkts Tx : 698,822              Buffers    Free    : 2896
+                                                       Lowest  : 2862
+                                                       Missed  : 0

@@ -11,13 +11,34 @@ import (
 
 const fixturePath = "../../fixtures/aoss/raw_session.bin"
 
+// replayFixtures are the recorded collector sessions. idf02 is the lab
+// switch, recorded before the collector set the terminal width; core0 is
+// a fully configured switch recorded after, so its session includes the
+// width command.
+var replayFixtures = []struct {
+	name, path, host string
+	setsWidth        bool
+}{
+	{"idf02", fixturePath, "idf02", false},
+	{"core0", "../../fixtures/aoss_core0/raw_session.bin", "core0", true},
+}
+
 // TestFixtureOpen replays the first prompt of the recorded session to
 // prove the embedded definition parses and the test transport can reach
 // the post-login prompt without real credentials.
 func TestFixtureOpen(t *testing.T) {
-	cl, err := NewFromFixture(fixturePath)
+	for _, fx := range replayFixtures {
+		t.Run(fx.name, func(t *testing.T) { testFixtureOpen(t, fx.path, fx.host, fx.setsWidth) })
+	}
+}
+
+func testFixtureOpen(t *testing.T, path, host string, setsWidth bool) {
+	cl, err := NewFromFixture(path)
 	if err != nil {
 		t.Fatalf("NewFromFixture: %v", err)
+	}
+	if cl.setWidth != setsWidth {
+		t.Fatalf("setWidth = %v, want %v", cl.setWidth, setsWidth)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -32,8 +53,8 @@ func TestFixtureOpen(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetPrompt: %v", err)
 	}
-	if got := res.Result(); got != "idf02#" {
-		t.Fatalf("GetPrompt = %q, want %q", got, "idf02#")
+	if got := res.Result(); got != host+"#" {
+		t.Fatalf("GetPrompt = %q, want %q", got, host+"#")
 	}
 }
 
@@ -46,7 +67,13 @@ func TestFixtureOpen(t *testing.T) {
 // and the offending operation times out. Keeping the operation order exactly
 // in sync with the collector is what makes the replay deterministic.
 func TestFixtureReplay(t *testing.T) {
-	cl, err := NewFromFixture(fixturePath)
+	for _, fx := range replayFixtures {
+		t.Run(fx.name, func(t *testing.T) { testFixtureReplay(t, fx.path, fx.host) })
+	}
+}
+
+func testFixtureReplay(t *testing.T, path, host string) {
+	cl, err := NewFromFixture(path)
 	if err != nil {
 		t.Fatalf("NewFromFixture: %v", err)
 	}
@@ -112,11 +139,11 @@ func TestFixtureReplay(t *testing.T) {
 	if _, err := cl.EnterMode(ctx, "privileged_exec"); err != nil {
 		t.Fatalf("EnterMode(privileged_exec): %v", err)
 	}
-	prompt("idf02#")
+	prompt(host + "#")
 	if _, err := cl.EnterMode(ctx, "configuration"); err != nil {
 		t.Fatalf("EnterMode(configuration): %v", err)
 	}
-	prompt("idf02(config)#")
+	prompt(host + "(config)#")
 	if _, err := cl.EnterMode(ctx, "privileged_exec"); err != nil {
 		t.Fatalf("EnterMode(privileged_exec): %v", err)
 	}

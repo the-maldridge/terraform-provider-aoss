@@ -203,7 +203,8 @@ key auth (use `bin`, which reuses your local ssh setup), or a wrong
   acceptable (audit logging) before running there.
 - It enters config mode and visits `vlan <N>` and `interface <I>` submodes
   without issuing any configuration commands, then exits with `end` and
-  runs `write memory` twice (once after capture, once at the end). It does
+  runs `write memory` once at the end. That saves the whole running config
+  to startup, including any unsaved changes already on the switch. It does
   not add, remove, or modify configuration.
 - If `AOSS_VLAN` is overridden to an ID that does not exist, `vlan <N>`
   in config mode may create the VLAN object. The default (1) always exists

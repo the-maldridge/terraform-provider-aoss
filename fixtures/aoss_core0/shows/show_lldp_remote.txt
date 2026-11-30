@@ -1,0 +1,27 @@
+ LLDP Remote Devices Information
+
+  LocalPort | ChassisId          PortId             PortDescr SysName
+  --------- + ------------------ ------------------ --------- ------------------
+  22        | cme00.nonroutab... FastEthernet0/0              Cisco 2811
+  25        | f4 1e 57 36 fd 7c  sfp-sfpplus12      br0/bo... edge0
+  25        | edge0              br0/bond0/sfp-s...           MikroTik
+  26        | f4 1e 57 36 fd 7c  sfp-sfpplus11      br0/bo... edge0
+  26        | matrix-edge        br0/sfp1                     MikroTik
+  26        | matrix-edge        peer0                        MikroTik
+  26        | f4 1e 57 36 fd 7c  mgmt0              mgmt0     edge0
+  26        | f4 1e 57 36 fd 7c  gate0              gate0     edge0
+  26        | f4 1e 57 36 fd 7c  lan0               lan0      edge0
+  26        | f4 1e 57 36 fd 7c  peer0              peer0     edge0
+  26        | f4 1e 57 36 fd 7c  wan0               wan0      edge0
+  26        | f4 1e 57 36 fd 7c  trust0             trust0    edge0
+  26        | f4 1e 57 36 fd 7c  media0             media0    edge0
+  26        | edge0              br0/bond0/sfp-s...           MikroTik
+  26        | edge0              mgmt0                        MikroTik
+  26        | edge0              gate0                        MikroTik
+  26        | edge0              lan0                         MikroTik
+  26        | edge0              peer0                        MikroTik
+  26        | edge0              wan0                         MikroTik
+  26        | edge0              trust0                       MikroTik
+  26        | edge0              media0                       MikroTik
+  26        | edge0              br0/sfp-sfpplus4             MikroTik
+  26        | edge0              peer_internal                MikroTik

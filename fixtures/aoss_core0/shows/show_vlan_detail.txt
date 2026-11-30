@@ -1,0 +1,37 @@
+ Status and Counters - VLAN Information - VLAN 1
+
+  VLAN ID : 1
+  Name : DEFAULT_VLAN
+  Status : Port-based
+  Voice : No
+  Jumbo : No
+
+  Port Information Mode     Unknown VLAN Status
+  ---------------- -------- ------------ ----------
+  1                Untagged Learn        Down
+  2                Untagged Learn        Down
+  3                Untagged Learn        Down
+  4                Untagged Learn        Down
+  5                Untagged Learn        Down
+  6                Untagged Learn        Down
+  7                Untagged Learn        Down
+  8                Untagged Learn        Down
+  9                Untagged Learn        Down
+  10               Untagged Learn        Down
+  11               Untagged Learn        Down
+  12               Untagged Learn        Down
+  13               Untagged Learn        Down
+  14               Untagged Learn        Down
+  15               Untagged Learn        Down
+  16               Untagged Learn        Down
+  17               Untagged Learn        Down
+  18               Untagged Learn        Down
+  27               Untagged Learn        Down
+  28               Untagged Learn        Down
+  Trk1             Untagged Learn        Up
+  Trk2             Untagged Learn        Up
+
+  Overridden Port VLAN configuration
+
+  Port  Mode
+  ----- ------------

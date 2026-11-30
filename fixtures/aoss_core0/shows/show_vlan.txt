@@ -1,0 +1,16 @@
+ Status and Counters - VLAN Information
+
+  Maximum VLANs to support : 256
+  Primary VLAN : LAN
+  Management VLAN : Management
+
+  VLAN ID Name                             | Status     Voice Jumbo
+  ------- -------------------------------- + ---------- ----- -----
+  1       DEFAULT_VLAN                     | Port-based No    No
+  10      LAN                              | Port-based No    No
+  15      Trusted                          | Port-based No    No
+  20      WAN                              | Port-based No    No
+  25      Media                            | Port-based No    No
+  30      Management                       | Port-based No    No
+  101     Peering                          | Port-based No    No
+  112     Stargate                         | Port-based No    No

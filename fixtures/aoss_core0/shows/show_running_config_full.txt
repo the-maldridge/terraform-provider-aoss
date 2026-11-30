@@ -1,0 +1,168 @@
+Running configuration:
+
+; J9773A Configuration Editor; Created on release #YA.16.11.0026
+; Ver #14:41.44.00.04.19.02.13.98.82.34.61.18.28.f3.84.9c.63.ff.37.27:05
+hostname "core0"
+dhcp-snooping
+dhcp-snooping vlan 10 15 25 30
+trunk 25-26 trk1 lacp
+trunk 23-24 trk2 lacp
+igmp filter-unknown-mcast
+no telnet-server
+no web-management
+web-management ssl
+ip route 0.0.0.0 0.0.0.0 172.16.34.1
+interface 1
+   disable
+   exit
+interface 2
+   disable
+   exit
+interface 3
+   disable
+   exit
+interface 4
+   disable
+   exit
+interface 5
+   disable
+   exit
+interface 6
+   disable
+   exit
+interface 7
+   disable
+   exit
+interface 8
+   disable
+   exit
+interface 9
+   disable
+   exit
+interface 10
+   disable
+   exit
+interface 11
+   disable
+   exit
+interface 12
+   disable
+   exit
+interface 13
+   disable
+   exit
+interface 14
+   disable
+   exit
+interface 15
+   disable
+   exit
+interface 16
+   disable
+   exit
+interface 17
+   disable
+   exit
+interface 18
+   disable
+   exit
+interface 19
+   name "pageport"
+   exit
+interface 20
+   name "sg0"
+   exit
+interface 21
+   name "sneakyserv-ipmi"
+   exit
+interface 22
+   name "cme00"
+   exit
+interface 23
+   name "sneakyserve-trunk"
+   exit
+interface 24
+   name "sneakyserve-trunk"
+   exit
+interface 27
+   disable
+   exit
+interface 28
+   disable
+   exit
+interface Trk1
+   dhcp-snooping trust
+   exit
+snmp-server community "public" operator
+aaa authorization commands local
+aaa authorization group "readonly" 1 match-command "display memory" permit
+aaa authorization group "readonly" 2 match-command "no page" permit
+aaa authorization group "readonly" 3 match-command "no paging" permit
+aaa authorization group "readonly" 4 match-command "show cpuload per-cpu" permit
+aaa authorization group "readonly" 5 match-command "show interface" permit
+aaa authorization group "readonly" 6 match-command "show interface counters" permit
+aaa authorization group "readonly" 7 match-command "show memory" permit
+aaa authorization group "readonly" 8 match-command "show summary" permit
+aaa authorization group "readonly" 9 match-command "show update" permit
+aaa authorization group "readonly" 10 match-command "show version" permit
+aaa authorization group "readonly" 11 match-command "top memory" permit
+aaa authentication local-user "monitor" group "readonly"
+vlan 1
+   name "DEFAULT_VLAN"
+   no untagged 19-22
+   untagged 1-18,27-28,Trk1-Trk2
+   no ip address
+   exit
+vlan 10
+   name "LAN"
+   tagged Trk1-Trk2
+   no ip address
+   exit
+vlan 15
+   name "Trusted"
+   tagged Trk1-Trk2
+   no ip address
+   exit
+vlan 20
+   name "WAN"
+   tagged Trk1-Trk2
+   no ip address
+   exit
+vlan 25
+   name "Media"
+   untagged 19
+   tagged Trk1-Trk2
+   no ip address
+   ip igmp
+   exit
+vlan 30
+   name "Management"
+   untagged 21-22
+   tagged Trk1-Trk2
+   ip address dhcp-bootp
+   exit
+vlan 101
+   name "Peering"
+   tagged Trk1-Trk2
+   no ip address
+   exit
+vlan 112
+   name "Stargate"
+   untagged 20
+   tagged Trk1-Trk2
+   no ip address
+   exit
+primary-vlan 10
+management-vlan 30
+spanning-tree Trk1 priority 4
+spanning-tree Trk2 priority 4
+allow-unsupported-transceiver
+no tftp server
+no dhcp config-file-update
+no dhcp image-file-update
+device-profile name "default-ap-profile"
+   cos 0
+   exit
+activate software-update disable
+activate provision disable
+password manager
