@@ -37,4 +37,4 @@ resource "aoss_vlan" "lan" {
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
+- `id` (String) The VLAN identifier, as a string.

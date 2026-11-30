@@ -34,4 +34,4 @@ resource "aoss_trunk" "uplink" {
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
+- `id` (String) The trunk name.

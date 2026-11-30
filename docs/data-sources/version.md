@@ -23,6 +23,6 @@ data "aoss_version" "this" {}
 
 - `boot_image` (String) The name of the boot image in use (Primary or Secondary).
 - `build_date` (String) The build date stamp of the running software image.
-- `id` (String) The ID of this resource.
+- `id` (String) The software version string; identical to version.
 - `rom_version` (String) The boot ROM version reported by the switch.
 - `version` (String) The software version string reported by the switch.

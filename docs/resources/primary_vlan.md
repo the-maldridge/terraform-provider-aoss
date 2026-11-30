@@ -27,4 +27,4 @@ resource "aoss_primary_vlan" "this" {
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
+- `id` (String) The primary VLAN identifier, as a string.

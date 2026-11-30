@@ -25,16 +25,16 @@ output "interfaces" {
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
-- `interfaces` (List of Object) The switch interfaces: every physical port and every trunk circuit. (see [below for nested schema](#nestedatt--interfaces))
+- `id` (String) A synthetic identifier derived from the number of interfaces.
+- `interfaces` (Attributes List) The switch interfaces: every physical port and every trunk circuit. (see [below for nested schema](#nestedatt--interfaces))
 
 <a id="nestedatt--interfaces"></a>
 ### Nested Schema for `interfaces`
 
 Read-Only:
 
-- `name` (String)
-- `number` (Number)
-- `running` (Boolean)
-- `shutdown` (Boolean)
-- `type` (String)
+- `name` (String) The interface name: the configured port name (empty when unconfigured) for physical ports, the trunk name ("trk<N>") for logical ones.
+- `number` (Number) The interface number: the port number for physical ports, 0 for logical (trunk) interfaces.
+- `running` (Boolean) Whether the link is up (the link status); for logical interfaces, true when at least one member port is running.
+- `shutdown` (Boolean) Whether the port is administratively shut down (the inverse of the port-enabled state); always false for logical interfaces.
+- `type` (String) The interface type: "physical" for standalone ports, "trunk-member" for ports enslaved to a trunk, "logical" for trunk circuits.

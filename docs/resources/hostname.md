@@ -27,4 +27,4 @@ resource "aoss_hostname" "this" {
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
+- `id` (String) The configured hostname.

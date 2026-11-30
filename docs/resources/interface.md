@@ -34,4 +34,4 @@ resource "aoss_interface" "uplink" {
 
 ### Read-Only
 
-- `id` (String) The ID of this resource.
+- `id` (String) The interface (port) number, as a string.
