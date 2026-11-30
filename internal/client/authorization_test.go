@@ -193,3 +193,38 @@ func TestValidateMatchCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestParseRunningConfigCommandAuthorization(t *testing.T) {
+	tests := map[string]string{
+		"":                                    "none",
+		core0AAA:                              "none",
+		"aaa authorization commands local\n":  "local",
+		"aaa authorization commands radius\n": "radius",
+		"aaa authorization commands access-level manager\naaa authorization commands local\n": "local",
+		"aaa authorization commands access-level manager\n":                                   "none",
+		"interface 1\n   aaa authorization commands local\n   exit\n":                         "none",
+	}
+	for cfg, want := range tests {
+		if got := ParseRunningConfigCommandAuthorization(cfg); got != want {
+			t.Errorf("%q: got %q, want %q", cfg, got, want)
+		}
+	}
+	for _, m := range []string{CommandAuthLocal, CommandAuthNone} {
+		if got := ParseRunningConfigCommandAuthorization(CommandAuthorizationCommand(m)); got != m {
+			t.Errorf("round trip %q = %q", m, got)
+		}
+	}
+}
+
+func TestLocalUserGroup(t *testing.T) {
+	groups, err := ParseRunningConfigAuthGroups(core0AAA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g, ok := LocalUserGroup(groups, "Monitor"); !ok || g != "readonly" {
+		t.Fatalf("Monitor = %q, %v", g, ok)
+	}
+	if _, ok := LocalUserGroup(groups, "manager"); ok {
+		t.Fatal("manager is not a local user")
+	}
+}

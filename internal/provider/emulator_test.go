@@ -69,6 +69,10 @@ func emulateLine(rc, line string) string {
 		return addRootLine(rc, line)
 	}
 	switch line {
+	case "aaa authorization commands local":
+		return addRootLine(removeRootLinePrefix(rc, "aaa authorization commands "), line)
+	case "no aaa authorization commands":
+		return removeRootLinePrefix(rc, "aaa authorization commands ")
 	case "dhcp-snooping":
 		return addRootLine(rc, line)
 	case "no dhcp-snooping":

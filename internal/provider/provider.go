@@ -145,6 +145,7 @@ func (p *aossProvider) Configure(ctx context.Context, req provider.ConfigureRequ
 func (p *aossProvider) Resources(context.Context) []func() resource.Resource {
 	return []func() resource.Resource{
 		NewAuthorizationGroupResource,
+		NewCommandAuthorizationResource,
 		NewDHCPSnoopingResource,
 		NewHostnameResource,
 		NewInterfaceResource,

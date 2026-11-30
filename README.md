@@ -86,6 +86,26 @@ resource "aoss_authorization_group" "readonly" {
 }
 ```
 
+### `aoss_command_authorization`
+
+Enforces local command authorization (`aaa authorization commands
+local`), limiting local users to the rules of their
+`aoss_authorization_group`. Declare it once per switch. Enforcement
+applies immediately, including in sessions already open, so the
+provider refuses to enable it while its own login user is a local user;
+log in as an account that is not, such as manager. `method = "none"` or
+destroying the resource turns enforcement off. RADIUS and TACACS+
+methods are not supported.
+
+The provider never runs `write memory`, so if a change locks you out,
+reloading the switch restores the saved startup configuration.
+
+```hcl
+resource "aoss_command_authorization" "this" {
+  depends_on = [aoss_authorization_group.readonly]
+}
+```
+
 ### `aoss_dhcp_snooping`
 
 Manages DHCP snooping: whether it is enabled (`dhcp-snooping`), the

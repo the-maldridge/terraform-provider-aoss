@@ -156,3 +156,51 @@ func AuthRulesEqual(current map[int]AuthRule, desired []AuthRule) bool {
 	}
 	return true
 }
+
+// Command-authorization methods the provider manages. The switch also
+// offers radius, tacacs and auto, which depend on servers the provider
+// does not configure.
+const (
+	CommandAuthLocal = "local"
+	CommandAuthNone  = "none"
+)
+
+var commandAuthRe = regexp.MustCompile(`^aaa authorization commands (\S+)$`)
+
+// ParseRunningConfigCommandAuthorization returns the command-authorization
+// method from a "show running-config" output: the method word of the
+// root `aaa authorization commands <method>` line, or "none" when there is
+// none (the switch does not print the default). `access-level` lines are
+// a separate setting and ignored.
+func ParseRunningConfigCommandAuthorization(output string) string {
+	method := CommandAuthNone
+	for _, line := range rootLines(output) {
+		if m := commandAuthRe.FindStringSubmatch(line); m != nil && m[1] != "access-level" {
+			method = m[1]
+		}
+	}
+	return method
+}
+
+// CommandAuthorizationCommand returns the line that sets method. "none"
+// is sent as `no aaa authorization commands`, which the switch accepts
+// and which leaves the line out of the running config.
+func CommandAuthorizationCommand(method string) string {
+	if method == CommandAuthNone {
+		return "no aaa authorization commands"
+	}
+	return "aaa authorization commands " + method
+}
+
+// LocalUserGroup returns the group a local user is assigned to, matching
+// the name case-insensitively, or false if no such local user exists.
+func LocalUserGroup(groups map[string]*AuthGroup, user string) (string, bool) {
+	for name, g := range groups {
+		for _, u := range g.Users {
+			if strings.EqualFold(u, user) {
+				return name, true
+			}
+		}
+	}
+	return "", false
+}
