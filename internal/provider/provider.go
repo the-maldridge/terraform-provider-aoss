@@ -151,6 +151,7 @@ func (p *aossProvider) Resources(context.Context) []func() resource.Resource {
 		NewManagementVLANResource,
 		NewPrimaryVLANResource,
 		NewSNMPCommunityResource,
+		NewSpanningTreePortResource,
 		NewStaticRouteResource,
 		NewTrunkResource,
 		NewVLANResource,

@@ -160,6 +160,22 @@ resource "aoss_snmp_community" "monitoring" {
 }
 ```
 
+### `aoss_spanning_tree_port`
+
+Sets the spanning-tree port priority of one port or trunk
+(`spanning-tree <port> priority <n>`, 0-15, default 8; the switch
+multiplies it by 16). Destroying the resource restores the default. It
+does not enable spanning tree itself. If the port or trunk disappears
+from the switch the resource drops out of state. Import with the port
+number or trunk name as the id.
+
+```hcl
+resource "aoss_spanning_tree_port" "uplink" {
+  port     = "Trk1"
+  priority = 4
+}
+```
+
 ### `aoss_static_route`
 
 Manages one IPv4 static route (`ip route <network> <mask> <next-hop>`).

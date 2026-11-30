@@ -44,8 +44,9 @@ func emulate(f *fakeSwitch, ignore ...string) {
 }
 
 var (
-	emuCommunityRe = regexp.MustCompile(`^(no )?snmp-server community "([^"]*)"(.*)$`)
-	emuSnoopVLANRe = regexp.MustCompile(`^(no )?dhcp-snooping vlan (.+)$`)
+	emuSTPPriorityRe = regexp.MustCompile(`^spanning-tree (\S+) priority (\d+)$`)
+	emuCommunityRe   = regexp.MustCompile(`^(no )?snmp-server community "([^"]*)"(.*)$`)
+	emuSnoopVLANRe   = regexp.MustCompile(`^(no )?dhcp-snooping vlan (.+)$`)
 )
 
 func emulateLine(rc, line string) string {
@@ -72,6 +73,15 @@ func emulateLine(rc, line string) string {
 		return addRootLine(rc, line)
 	case "no dhcp-snooping":
 		return removeRootLine(rc, "dhcp-snooping")
+	}
+	if m := emuSTPPriorityRe.FindStringSubmatch(line); m != nil {
+		// The switch prints only non-default priorities.
+		rc = removeRootLine(rc, line)
+		rc = removeRootLinePrefix(rc, "spanning-tree "+m[1]+" priority ")
+		if m[2] != "8" {
+			rc = addRootLine(rc, line)
+		}
+		return rc
 	}
 	if m := emuSnoopVLANRe.FindStringSubmatch(line); m != nil {
 		// Keep one line listing the inspected VLANs, as the switch does.
