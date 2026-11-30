@@ -59,6 +59,33 @@ stderr, so redirect it when filtering:
 
 ## Resources
 
+### `aoss_authorization_group`
+
+Manages a local command-authorization group (`aaa authorization
+group`): an ordered list of rules, each a regular expression matched
+against the command line with `permit` (default) or `deny` and an
+optional `log`. The first rule is sequence number 1. Rules take effect
+only while command authorization is enabled; check `show authorization`.
+
+Local users and passwords are not managed. The switch refuses to move
+an existing user to another group without recreating it (and losing
+its password), so assign users on the switch. The users assigned to a
+group are exported as the read-only `users` attribute, and destroying a
+group that still has users fails. The switch cannot overwrite a
+sequence number, so inserting or removing a rule removes and re-adds
+every rule after it; appending sends one line. A group that already
+exists with identical rules is adopted without changes.
+
+```hcl
+resource "aoss_authorization_group" "readonly" {
+  name = "readonly"
+  rules = [
+    { command = "show version" },
+    { command = "^config.*", action = "deny", log = true },
+  ]
+}
+```
+
 ### `aoss_dhcp_snooping`
 
 Manages DHCP snooping: whether it is enabled (`dhcp-snooping`), the
