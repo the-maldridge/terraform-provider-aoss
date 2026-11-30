@@ -245,3 +245,16 @@ func TestAuthRulesDiff(t *testing.T) {
 		t.Fatalf("equal rules diff = %v", d)
 	}
 }
+
+func TestParseRunningConfigAuthGroupsRejectsMalformedRule(t *testing.T) {
+	// For example a rule cut short by line wrapping.
+	cfg := `aaa authorization group "readonly" 6 match-command "show interface counters" pe` + "\nrmit\n"
+	_, err := ParseRunningConfigAuthGroups(cfg)
+	if err == nil || !strings.Contains(err.Error(), `match-command \"show interface counters\" pe"`) {
+		t.Fatalf("err = %v, want it to quote the line", err)
+	}
+	// REST URI rules are a different form and still ignored.
+	if _, err := ParseRunningConfigAuthGroups(`aaa authorization group "g" 1 match-uri "/x" permit` + "\n"); err != nil {
+		t.Fatal(err)
+	}
+}

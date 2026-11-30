@@ -31,10 +31,11 @@ type AuthGroup struct {
 }
 
 var (
-	authRuleRe      = regexp.MustCompile(`^aaa authorization group "([^"]*)" (\d+) match-command "(.*)" (permit|deny)( log)?$`)
-	authUserRe      = regexp.MustCompile(`^aaa authentication local-user "([^"]*)" group "([^"]*)"`)
-	authGroupNameRe = regexp.MustCompile(`^[!#-\[\]-~][ !#-\[\]-~]{0,63}$`)
-	matchCommandRe  = regexp.MustCompile(`^[ !#-~]+$`)
+	authRulePrefixRe = regexp.MustCompile(`^aaa authorization group "[^"]*" \d+ match-command `)
+	authRuleRe       = regexp.MustCompile(`^aaa authorization group "([^"]*)" (\d+) match-command "(.*)" (permit|deny)( log)?$`)
+	authUserRe       = regexp.MustCompile(`^aaa authentication local-user "([^"]*)" group "([^"]*)"`)
+	authGroupNameRe  = regexp.MustCompile(`^[!#-\[\]-~][ !#-\[\]-~]{0,63}$`)
+	matchCommandRe   = regexp.MustCompile(`^[ !#-~]+$`)
 )
 
 // ValidateAuthGroupName checks a group name: 1-64 printable characters
@@ -83,6 +84,11 @@ func ParseRunningConfigAuthGroups(output string) (map[string]*AuthGroup, error) 
 			}
 			authGroup(groups, m[1]).Rules[seq] = AuthRule{Command: m[3], Permit: m[4] == "permit", Log: m[5] != ""}
 			continue
+		}
+		if authRulePrefixRe.MatchString(line) {
+			// A rule line in an unexpected form. Skipping it would make
+			// the rule look absent and the provider re-send it.
+			return nil, fmt.Errorf("aoss: cannot parse authorization rule %q", line)
 		}
 		if m := authUserRe.FindStringSubmatch(line); m != nil {
 			g := authGroup(groups, m[2])

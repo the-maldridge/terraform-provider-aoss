@@ -56,6 +56,9 @@ failure_indicators:
   - 'Ambiguous input:'
   - 'Module not present for port or invalid port'
   - 'too long. Allowed length is'
+  # aaa authorization group refuses to overwrite a rule; without this the
+  # rejection reads as success.
+  - 'The sequence number'
 on_close_instructions:
   - write:
       input: 'exit'
