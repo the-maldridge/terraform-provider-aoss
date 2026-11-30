@@ -6,10 +6,13 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
@@ -163,5 +166,39 @@ func TestMemberSetReadKeepsPriorSpelling(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestUniqueMembers(t *testing.T) {
+	tests := map[string]struct {
+		members []string
+		wantErr string
+	}{
+		"distinct":           {members: []string{"24", "Trk1", "trk2"}},
+		"trunk case":         {members: []string{"trk1", "Trk1"}, wantErr: "member Trk1 twice"},
+		"port leading zero":  {members: []string{"24", "024"}, wantErr: "member 24 twice"},
+		"invalid is skipped": {members: []string{"eth0", "24"}},
+		"empty":              {members: []string{}},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			var diags diag.Diagnostics
+			set := setOfStrings(ctx, memberType{}, tc.members, &diags)
+			if diags.HasError() {
+				t.Fatalf("building set: %v", diags)
+			}
+			resp := &validator.SetResponse{}
+			uniqueMembers{}.ValidateSet(ctx, validator.SetRequest{Path: path.Root("tagged"), ConfigValue: set}, resp)
+			checkDiags(t, resp.Diagnostics, tc.wantErr != "", tc.wantErr)
+		})
+	}
+	// Null and unknown sets are not validated.
+	for _, s := range []types.Set{types.SetNull(memberType{}), types.SetUnknown(memberType{})} {
+		resp := &validator.SetResponse{}
+		uniqueMembers{}.ValidateSet(context.Background(), validator.SetRequest{Path: path.Root("tagged"), ConfigValue: s}, resp)
+		if resp.Diagnostics.HasError() {
+			t.Fatalf("validator ran on %v", s)
+		}
 	}
 }

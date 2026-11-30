@@ -6,6 +6,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
@@ -87,4 +88,47 @@ func (v memberValue) StringSemanticEquals(_ context.Context, newValuable basetyp
 		return v.ValueString() == nv.ValueString(), diags
 	}
 	return a == b, diags
+}
+
+// uniqueMembers rejects a member set that names the same member twice
+// under different spellings, such as ["trk1", "Trk1"] or ["24", "024"].
+// A set already removes exact duplicates; these would otherwise reach the
+// switch as one member while state held two.
+type uniqueMembers struct{}
+
+var _ validator.Set = uniqueMembers{}
+
+func (uniqueMembers) Description(context.Context) string {
+	return "each member must be listed only once, regardless of spelling"
+}
+
+func (v uniqueMembers) MarkdownDescription(ctx context.Context) string { return v.Description(ctx) }
+
+func (uniqueMembers) ValidateSet(_ context.Context, req validator.SetRequest, resp *validator.SetResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	seen := make(map[string]string)
+	for _, e := range req.ConfigValue.Elements() {
+		sv, ok := e.(basetypes.StringValuable)
+		if !ok || e.IsNull() || e.IsUnknown() {
+			continue
+		}
+		s, diags := sv.ToStringValue(context.Background())
+		if diags.HasError() {
+			continue
+		}
+		raw := s.ValueString()
+		ref, err := client.ParseMember(raw)
+		if err != nil {
+			// Reported by the element validator.
+			continue
+		}
+		if prev, dup := seen[ref]; dup {
+			resp.Diagnostics.AddAttributeError(req.Path, "Duplicate VLAN member",
+				fmt.Sprintf("%s lists member %s twice (as %q and %q); list each member once", req.Path, ref, prev, raw))
+			continue
+		}
+		seen[ref] = raw
+	}
 }

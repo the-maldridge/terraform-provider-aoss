@@ -71,6 +71,7 @@ func memberSetAttribute(desc string) schema.SetAttribute {
 				desc:  "must be a port number or a trunk name of the form Trk<N>",
 				check: validateMember,
 			}),
+			uniqueMembers{},
 		},
 	}
 }
