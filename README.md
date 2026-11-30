@@ -85,6 +85,25 @@ resource "aoss_interface" "uplink" {
 }
 ```
 
+### `aoss_management_services`
+
+Enables or disables the switch's management-plane services: the telnet
+server, plain-HTTP and HTTPS web management, and the TFTP server.
+Declare it once per switch. Only the attributes you set are managed;
+the rest are read from the switch. Destroying it leaves the services as
+they are, so it never re-enables telnet behind your back. After each
+change the running config is read back and the apply fails if the
+switch did not end up as requested.
+
+```hcl
+resource "aoss_management_services" "this" {
+  telnet_server            = false
+  web_management_plaintext = false
+  web_management_ssl       = true
+  tftp_server              = false
+}
+```
+
 ### `aoss_management_vlan`
 
 Sets the management VLAN (`management-vlan <id>` in configuration mode).
@@ -104,6 +123,21 @@ Sets the primary VLAN (`primary-vlan <id>` in configuration mode).
 ```hcl
 resource "aoss_primary_vlan" "this" {
   vlan_id = 1
+}
+```
+
+### `aoss_snmp_community`
+
+Manages an SNMPv1/v2c community (`snmp-server community`). `access` is
+`operator` (default) or `manager`; `restricted` (default `true`) limits
+the community to the switch's own MIB view. The community string is
+marked sensitive, kept out of the resource id and redacted from error
+messages, but it is still stored in Terraform state. Import with the
+community string as the id.
+
+```hcl
+resource "aoss_snmp_community" "monitoring" {
+  community = var.snmp_community
 }
 ```
 
