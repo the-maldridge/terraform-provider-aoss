@@ -130,7 +130,7 @@ func (cl *Client) GetPrompt(ctx context.Context) (*scraplicli.Result, error) {
 // Failed() == true; callers should check that before acting.
 //
 // opts are forwarded to the underlying scrapligo client. When operating in a
-// mode other than the definition's default (configuration), callers MUST pass
+// mode other than the definition's default (privileged_exec), callers MUST pass
 // scraplicli.WithRequestedMode, otherwise scrapligo auto-transitions back to
 // the default mode before sending the input and the session desynchronizes.
 func (cl *Client) SendInput(ctx context.Context, input string, opts ...scraplicli.Option) (*scraplicli.Result, error) {
