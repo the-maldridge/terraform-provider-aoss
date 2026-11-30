@@ -22,6 +22,13 @@ and corrupts every subsequent command, so this matters. If an operation
 times out anyway, the collector sends Ctrl-C (the pager's documented quit
 key) before continuing and notes the resync in `session.log`.
 
+It then sends `terminal width 1920`, as the provider does on every
+session: AOS-S ignores the SSH pty width and wraps output at 80 columns,
+which splits long running-config lines in two. Fixture replay
+(`client.NewFromFixture`) sends the same command only when the
+recording contains it, so recordings from before this change still
+replay.
+
 ## Prerequisites
 
 - SSH access to the switch with a user that can enter configuration mode

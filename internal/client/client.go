@@ -7,9 +7,11 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -43,9 +45,17 @@ func errBadTransport(name string) error {
 // Client is an open (or openable) session to an AOS-S switch.
 type Client struct {
 	c *scraplicli.Cli
-	// setWidth makes Open set the terminal width. Fixture clients leave
-	// it off: their recordings do not contain the command.
+	// setWidth makes Open set the terminal width. A fixture client sets
+	// it only when its recording contains the command, so recordings
+	// made before cmd/collect sent it still replay.
 	setWidth bool
+}
+
+// TerminalWidthCommand returns the command Open sends to set the
+// terminal width. cmd/collect sends the same command so its recordings
+// match what the provider does.
+func TerminalWidthCommand() string {
+	return fmt.Sprintf("terminal width %d", TerminalWidth)
 }
 
 // TerminalWidth is the width Open sets on live sessions, the switch's
@@ -74,6 +84,10 @@ func New(cfg ClientConfig) (*Client, error) {
 // stream at fixturePath (a session captured with WithSessionRecorderPath)
 // through scrapligo's test transport instead of connecting to a switch.
 func NewFromFixture(fixturePath string) (*Client, error) {
+	recording, err := os.ReadFile(fixturePath)
+	if err != nil {
+		return nil, fmt.Errorf("aoss: reading fixture: %w", err)
+	}
 	cfg := ClientConfig{
 		Host:     "fixture",
 		Username: "admin",
@@ -94,7 +108,7 @@ func NewFromFixture(fixturePath string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("aoss: building fixture-replay client: %w", err)
 	}
-	return &Client{c: c}, nil
+	return &Client{c: c, setWidth: bytes.Contains(recording, []byte(TerminalWidthCommand()))}, nil
 }
 
 // Open opens the session and, on a live switch, sets the terminal width
@@ -108,7 +122,7 @@ func (cl *Client) Open(ctx context.Context) error {
 		return fmt.Errorf("aoss: opening session: %w", err)
 	}
 	if cl.setWidth {
-		if _, err := cl.SendInput(ctx, fmt.Sprintf("terminal width %d", TerminalWidth)); err != nil {
+		if _, err := cl.SendInput(ctx, TerminalWidthCommand()); err != nil {
 			_, _ = cl.c.Close(ctx)
 			return fmt.Errorf("aoss: setting terminal width: %w", err)
 		}

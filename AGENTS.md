@@ -130,7 +130,8 @@ startup config.
 - **Line wrapping.** AOS-S ignores the SSH pty width and wraps output at
   80 columns, at a word boundary, so a long running-config line arrives
   as two lines. `Client.Open` sends `terminal width 1920` on live
-  sessions. Fixture clients skip it because the recordings predate it.
+  sessions, and `cmd/collect` sends it too. A fixture client replays it
+  only if its recording contains it (the current one predates it).
   Parsers reject a line they half-recognize (`halfRead` in
   `internal/client/management.go`) rather than skip it; add a case to
   `halfread_test.go` for each new running-config parser.

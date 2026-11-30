@@ -154,3 +154,53 @@ func TestNeedsVLANDeleteConfirm(t *testing.T) {
 		})
 	}
 }
+
+func TestOpenSetsTerminalWidthWhenRecorded(t *testing.T) {
+	// A recording made by cmd/collect after it started setting the
+	// width: the width exchange follows the login, before any command.
+	path := writeDeleteFixture(t, TerminalWidthCommand()+"idf02# idf02#")
+	cl, err := NewFromFixture(path)
+	if err != nil {
+		t.Fatalf("NewFromFixture: %v", err)
+	}
+	if !cl.setWidth {
+		t.Fatal("fixture recorded with the width command must replay it")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if err := cl.Open(ctx); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = cl.Close(ctx) }()
+	res, err := cl.GetPrompt(ctx)
+	if err != nil {
+		t.Fatalf("GetPrompt: %v", err)
+	}
+	if got := strings.TrimSpace(res.Result()); got != "idf02#" {
+		t.Fatalf("GetPrompt = %q, want %q: stream misaligned", got, "idf02#")
+	}
+}
+
+func TestOpenFailsWhenTerminalWidthRejected(t *testing.T) {
+	path := writeDeleteFixture(t, TerminalWidthCommand()+"Invalid input: width\r\nidf02# ")
+	cl, err := NewFromFixture(path)
+	if err != nil {
+		t.Fatalf("NewFromFixture: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	err = cl.Open(ctx)
+	if err == nil || !strings.Contains(err.Error(), "setting terminal width") {
+		t.Fatalf("Open = %v, want a terminal width error", err)
+	}
+}
+
+func TestOldFixtureSkipsTerminalWidth(t *testing.T) {
+	cl, err := NewFromFixture(fixturePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl.setWidth {
+		t.Fatal("the existing recording predates the width command and must not replay it")
+	}
+}

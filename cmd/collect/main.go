@@ -155,6 +155,12 @@ func main() {
 	defer func() { _, _ = c.Close(context.Background()) }()
 
 	col := &collector{c: c, out: out, iface: iface, vlan: vlan}
+	// The provider sets the width on every session (AOS-S otherwise
+	// wraps output at 80 columns), so the recording must too, or
+	// fixture replay would not match the provider's command stream.
+	if _, err := col.send(client.TerminalWidthCommand(), ""); err != nil {
+		fatal("setting terminal width", err)
+	}
 	col.logf("=== collection started ===")
 	col.logf("host=%s port=%d user=%s transport=%s", host, port, user, transport)
 	if defFile != "" {
