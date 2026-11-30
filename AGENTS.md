@@ -127,6 +127,11 @@ startup config.
   the file before changing anything, and re-run the replay tests afterwards.
 - **Pager.** `no page` is sent when the session opens. A `-- MORE --` stop
   corrupts every later command.
+- **Line wrapping.** AOS-S ignores the SSH pty width and wraps output at
+  80 columns, at a word boundary, so a long running-config line arrives
+  as two lines. `Client.Open` sends `terminal width 1920` on live
+  sessions. Fixture clients skip it because the recordings predate it.
+  Parsers should reject a line they half-recognize rather than skip it.
 - **TextFSM templates** use gotextfsm: put named captures in the rule
   lines and keep `Value` lines free of `(?P`. Values from fixed-width
   columns have trailing spaces, so trim them.

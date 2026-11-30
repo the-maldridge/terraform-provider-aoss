@@ -43,7 +43,15 @@ func errBadTransport(name string) error {
 // Client is an open (or openable) session to an AOS-S switch.
 type Client struct {
 	c *scraplicli.Cli
+	// setWidth makes Open set the terminal width. Fixture clients leave
+	// it off: their recordings do not contain the command.
+	setWidth bool
 }
+
+// TerminalWidth is the width Open sets on live sessions, the switch's
+// maximum. AOS-S ignores the width requested with the SSH pty and wraps
+// output at 80 columns, breaking long running-config lines in two.
+const TerminalWidth = 1920
 
 // New builds an unopened client for a live switch.
 func New(cfg ClientConfig) (*Client, error) {
@@ -59,7 +67,7 @@ func New(cfg ClientConfig) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("aoss: building cli client: %w", err)
 	}
-	return &Client{c: c}, nil
+	return &Client{c: c, setWidth: true}, nil
 }
 
 // NewFromFixture builds a client that replays the recorded terminal byte
@@ -89,13 +97,21 @@ func NewFromFixture(fixturePath string) (*Client, error) {
 	return &Client{c: c}, nil
 }
 
-// Open opens the session. For a fixture client this replays the recorded
-// stream up to and including the first prompt (the post-login banner and
-// the on-open "no page" instruction are consumed as part of the replay).
+// Open opens the session and, on a live switch, sets the terminal width
+// so output lines are not wrapped. For a fixture client this replays the
+// recorded stream up to and including the first prompt (the post-login
+// banner and the on-open "no page" instruction are consumed as part of
+// the replay).
 func (cl *Client) Open(ctx context.Context) error {
 	_, err := cl.c.Open(ctx)
 	if err != nil {
 		return fmt.Errorf("aoss: opening session: %w", err)
+	}
+	if cl.setWidth {
+		if _, err := cl.SendInput(ctx, fmt.Sprintf("terminal width %d", TerminalWidth)); err != nil {
+			_, _ = cl.c.Close(ctx)
+			return fmt.Errorf("aoss: setting terminal width: %w", err)
+		}
 	}
 	return nil
 }
