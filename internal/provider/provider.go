@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/provider/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 )
 
@@ -19,6 +21,9 @@ type Config struct {
 	Host     string
 	Username string
 	Password string
+	// IdleTimeout is how long the SSH session stays open with nothing to
+	// do; 0 closes it after every operation.
+	IdleTimeout time.Duration
 
 	// state holds the show cache and kept-open SSH session shared by every
 	// resource and data source of this provider instance; see switchState.
@@ -42,6 +47,8 @@ type providerModel struct {
 	Host     types.String `tfsdk:"host"`
 	Username types.String `tfsdk:"username"`
 	Password types.String `tfsdk:"password"`
+
+	SessionIdleTimeout types.String `tfsdk:"session_idle_timeout"`
 }
 
 // New returns a constructor for the provider, as providerserver expects.
@@ -71,6 +78,16 @@ func (p *aossProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp 
 				Optional:    true,
 				Sensitive:   true,
 				Description: "The password used to authenticate to the switch. May also be set with the AOSS_PASSWORD environment variable.",
+			},
+			"session_idle_timeout": schema.StringAttribute{
+				Optional: true,
+				Description: "How long to keep the SSH session to the switch open with nothing to do, as a duration such as \"5s\" or \"1m\". " +
+					"Terraform runs resource operations back to back, so keeping the session open lets them share one login; " +
+					"a longer value holds one of the switch's SSH sessions for longer. \"0s\" logs in and out for every operation. " +
+					"Defaults to \"5s\". May also be set with the AOSS_SESSION_IDLE_TIMEOUT environment variable.",
+				Validators: []validator.String{
+					stringFunc{desc: "must be a non-negative duration such as \"5s\"", check: validateIdleTimeout},
+				},
 			},
 		},
 	}
@@ -102,8 +119,20 @@ func (p *aossProvider) Configure(ctx context.Context, req provider.ConfigureRequ
 		Password: value("password", m.Password, "AOSS_PASSWORD"),
 		dial:     p.dial,
 	}
+	idle := value("session_idle_timeout", m.SessionIdleTimeout, "AOSS_SESSION_IDLE_TIMEOUT")
 	if resp.Diagnostics.HasError() {
 		return
+	}
+	cfg.IdleTimeout = defaultIdleTimeout
+	if idle != "" {
+		// The validator covers configuration; this also covers the
+		// environment variable.
+		if err := validateIdleTimeout(idle); err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("session_idle_timeout"), "Invalid provider configuration",
+				fmt.Sprintf("session_idle_timeout (or AOSS_SESSION_IDLE_TIMEOUT) %s", err))
+			return
+		}
+		cfg.IdleTimeout, _ = time.ParseDuration(idle)
 	}
 	if err := cfg.validate(); err != nil {
 		resp.Diagnostics.AddError("Invalid provider configuration", err.Error())
@@ -129,6 +158,19 @@ func (p *aossProvider) DataSources(context.Context) []func() datasource.DataSour
 		NewInterfacesDataSource,
 		NewVersionDataSource,
 	}
+}
+
+// validateIdleTimeout checks a session idle timeout: a Go duration
+// string that is not negative.
+func validateIdleTimeout(s string) error {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		return fmt.Errorf("%q is not a duration such as \"5s\" or \"1m\"", s)
+	}
+	if d < 0 {
+		return fmt.Errorf("%q must not be negative", s)
+	}
+	return nil
 }
 
 func (c *Config) validate() error {

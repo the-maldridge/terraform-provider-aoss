@@ -36,4 +36,5 @@ provider "aoss" {
 
 - `host` (String) The hostname or IP address of the switch to configure. May also be set with the AOSS_HOST environment variable.
 - `password` (String, Sensitive) The password used to authenticate to the switch. May also be set with the AOSS_PASSWORD environment variable.
+- `session_idle_timeout` (String) How long to keep the SSH session to the switch open with nothing to do, as a duration such as "5s" or "1m". Terraform runs resource operations back to back, so keeping the session open lets them share one login; a longer value holds one of the switch's SSH sessions for longer. "0s" logs in and out for every operation. Defaults to "5s". May also be set with the AOSS_SESSION_IDLE_TIMEOUT environment variable.
 - `username` (String) The username used to authenticate to the switch. May also be set with the AOSS_USERNAME environment variable.

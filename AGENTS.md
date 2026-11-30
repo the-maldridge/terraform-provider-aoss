@@ -72,8 +72,10 @@ Requires Go per `go.mod` (1.26+). Tests need no switch or credentials; run
    - `session.SendConfig` and `session.RemoveVLAN` clear the cache before
      touching the switch. Any new mutating operation must go through a
      `session` method that does the same, or later reads will be stale.
-   - The SSH session stays open for 5 seconds after an operation
-     (`defaultIdleTimeout`) so back-to-back operations share one login.
+   - The SSH session stays open after an operation for
+     `Config.IdleTimeout` (provider setting `session_idle_timeout`,
+     default `defaultIdleTimeout` = 5s; 0 disables) so back-to-back
+     operations share one login.
      Any error from a switch command discards it (route new commands
      through `session.fail`). Before reuse it is probed with `GetPrompt`
      and must be at a privileged exec prompt, or it is replaced. That

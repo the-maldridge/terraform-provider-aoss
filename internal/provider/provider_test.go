@@ -4,9 +4,13 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework/provider"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
+	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
+	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
 // TestProvider serves the provider and fetches its schema, which makes
@@ -97,3 +101,57 @@ func TestConfigValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigureIdleTimeout(t *testing.T) {
+	tests := map[string]struct {
+		config  *string
+		env     string
+		want    time.Duration
+		wantErr string
+	}{
+		"default":             {want: defaultIdleTimeout},
+		"configured":          {config: ptr("30s"), want: 30 * time.Second},
+		"disabled":            {config: ptr("0s"), want: 0},
+		"from env":            {env: "1m", want: time.Minute},
+		"config beats env":    {config: ptr("2s"), env: "1m", want: 2 * time.Second},
+		"invalid env":         {env: "soon", wantErr: "not a duration"},
+		"negative env":        {env: "-5s", wantErr: "must not be negative"},
+		"empty env = default": {env: "", want: defaultIdleTimeout},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AOSS_SESSION_IDLE_TIMEOUT", tc.env)
+			ctx := context.Background()
+			p := &aossProvider{}
+			var sresp provider.SchemaResponse
+			p.Schema(ctx, provider.SchemaRequest{}, &sresp)
+			typ := sresp.Schema.Type().TerraformType(ctx)
+			vals := map[string]tftypes.Value{
+				"host":                 tftypes.NewValue(tftypes.String, "h"),
+				"username":             tftypes.NewValue(tftypes.String, "u"),
+				"password":             tftypes.NewValue(tftypes.String, "p"),
+				"session_idle_timeout": tftypes.NewValue(tftypes.String, nil),
+			}
+			if tc.config != nil {
+				vals["session_idle_timeout"] = tftypes.NewValue(tftypes.String, *tc.config)
+			}
+			req := provider.ConfigureRequest{Config: tfsdk.Config{Schema: sresp.Schema, Raw: tftypes.NewValue(typ, vals)}}
+			var resp provider.ConfigureResponse
+			p.Configure(ctx, req, &resp)
+			if tc.wantErr != "" {
+				if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), tc.wantErr) {
+					t.Fatalf("diagnostics = %v, want error containing %q", resp.Diagnostics, tc.wantErr)
+				}
+				return
+			}
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("diagnostics: %v", resp.Diagnostics)
+			}
+			if got := resp.ResourceData.(*Config).IdleTimeout; got != tc.want {
+				t.Fatalf("IdleTimeout = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }

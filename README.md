@@ -47,6 +47,16 @@ provider "aoss" {
 The connection values may also be supplied via the `AOSS_HOST`,
 `AOSS_USERNAME`, and `AOSS_PASSWORD` environment variables.
 
+`session_idle_timeout` (or `AOSS_SESSION_IDLE_TIMEOUT`) sets how long
+the SSH session stays open between operations so they can share one
+login, as a duration such as `"5s"` (the default) or `"1m"`. `"0s"`
+logs in and out for every operation.
+
+To see the provider reuse sessions and cached `show` output, run with
+`TF_LOG=DEBUG` and look for `aoss:` lines. Terraform writes logs to
+stderr, so redirect it when filtering:
+`TF_LOG=DEBUG terraform plan 2>&1 | grep 'aoss:'`.
+
 ## Resources
 
 ### `aoss_hostname`

@@ -20,7 +20,8 @@ var switchMu sync.Mutex
 
 const (
 	// defaultIdleTimeout is how long an SSH session stays open with
-	// nothing to do before it is closed. Terraform issues a run's resource
+	// nothing to do before it is closed, unless the provider's
+	// session_idle_timeout says otherwise. Terraform issues a run's resource
 	// operations back to back, so a short window lets them share one login
 	// without holding one of the switch's few SSH slots for long.
 	defaultIdleTimeout = 5 * time.Second
@@ -93,8 +94,8 @@ func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
 // the switch outside this provider while it runs are not seen, as with
 // any plan snapshot.
 //
-// Kept-open session: after an operation the session stays open for the
-// idle timeout so the next operation can reuse it instead of logging in
+// Kept-open session: after an operation the session stays open for
+// Config.IdleTimeout so the next operation can reuse it instead of logging in
 // again. Three rules keep one operation's failure from affecting the next:
 //   - any error from the switch discards the session;
 //   - before reuse, the session is probed: it must answer with a
@@ -106,10 +107,9 @@ func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
 type switchState struct {
 	cache map[string]string
 
-	conn        switchClient
-	idleTimer   *time.Timer
-	idleGen     uint64
-	idleTimeout time.Duration
+	conn      switchClient
+	idleTimer *time.Timer
+	idleGen   uint64
 }
 
 // closeConn closes and forgets the kept-open session, if any.
@@ -246,7 +246,7 @@ func useSwitch(ctx context.Context, cfg *Config, fn func(*session) error) error 
 	defer switchMu.Unlock()
 
 	if cfg.state == nil {
-		cfg.state = &switchState{idleTimeout: defaultIdleTimeout}
+		cfg.state = &switchState{}
 	}
 	st := cfg.state
 	// Cancel any pending idle close: bumping the generation makes a timer
@@ -268,9 +268,13 @@ func useSwitch(ctx context.Context, cfg *Config, fn func(*session) error) error 
 		tflog.Debug(ctx, "aoss: closing switch session after an error")
 		st.closeConn()
 	}
+	if cfg.IdleTimeout <= 0 {
+		// Keeping the session open is disabled.
+		st.closeConn()
+	}
 	if st.conn != nil {
 		gen := st.idleGen
-		st.idleTimer = time.AfterFunc(st.idleTimeout, func() {
+		st.idleTimer = time.AfterFunc(cfg.IdleTimeout, func() {
 			switchMu.Lock()
 			defer switchMu.Unlock()
 			if st.idleGen != gen {

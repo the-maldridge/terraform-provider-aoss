@@ -155,13 +155,13 @@ func (f *fakeSwitch) stats() (dials, closes, probes int) {
 }
 
 func newFakeConfig(f *fakeSwitch) *Config {
-	return &Config{Host: "fake", Username: "u", Password: "p", dial: f.dial}
+	return &Config{Host: "fake", Username: "u", Password: "p", IdleTimeout: defaultIdleTimeout, dial: f.dial}
 }
 
 // newFakeConfigIdle is newFakeConfig with a custom idle timeout.
 func newFakeConfigIdle(f *fakeSwitch, idle time.Duration) *Config {
 	cfg := newFakeConfig(f)
-	cfg.state = &switchState{idleTimeout: idle}
+	cfg.IdleTimeout = idle
 	return cfg
 }
 
@@ -513,6 +513,44 @@ func TestSessionReconnectsWhenProbeFails(t *testing.T) {
 			if f.useAfterClose != 0 {
 				t.Fatalf("closed session used %d times", f.useAfterClose)
 			}
+		})
+	}
+}
+
+func TestSessionIdleTimeoutZeroClosesEachTime(t *testing.T) {
+	f := &fakeSwitch{}
+	cfg := newFakeConfigIdle(f, 0)
+	for _, line := range []string{"vlan 5", "vlan 6"} {
+		if err := sendConfig(cfg, line); err != nil {
+			t.Fatal(err)
+		}
+		if _, closes, _ := f.stats(); closes != f.dials {
+			t.Fatalf("closes=%d dials=%d, want the session closed when the operation ends", closes, f.dials)
+		}
+	}
+	dials, _, probes := f.stats()
+	if dials != 2 || probes != 0 {
+		t.Fatalf("dials=%d probes=%d, want a fresh login per operation", dials, probes)
+	}
+}
+
+func TestValidateIdleTimeout(t *testing.T) {
+	tests := map[string]struct {
+		value   string
+		wantErr bool
+		errMsg  string
+	}{
+		"seconds":  {value: "5s"},
+		"minutes":  {value: "1m30s"},
+		"zero":     {value: "0s"},
+		"bare 0":   {value: "0"},
+		"no unit":  {value: "5", wantErr: true, errMsg: "not a duration"},
+		"garbage":  {value: "soon", wantErr: true, errMsg: "not a duration"},
+		"negative": {value: "-1s", wantErr: true, errMsg: "must not be negative"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			checkDiags(t, stringDiags(stringFunc{check: validateIdleTimeout}, "session_idle_timeout", tc.value), tc.wantErr, tc.errMsg)
 		})
 	}
 }
