@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -101,13 +102,14 @@ func (v stringFunc) ValidateString(_ context.Context, req validator.StringReques
 	}
 }
 
-// setOfStrings converts a slice to a types.Set of strings. A nil slice
+// setOfStrings converts a slice to a types.Set whose elements are of
+// elemType (types.StringType or a string-based custom type). A nil slice
 // becomes an empty (not null) set.
-func setOfStrings(ctx context.Context, vals []string, diags *diag.Diagnostics) types.Set {
+func setOfStrings(ctx context.Context, elemType attr.Type, vals []string, diags *diag.Diagnostics) types.Set {
 	if vals == nil {
 		vals = []string{}
 	}
-	s, d := types.SetValueFrom(ctx, types.StringType, vals)
+	s, d := types.SetValueFrom(ctx, elemType, vals)
 	diags.Append(d...)
 	return s
 }

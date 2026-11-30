@@ -33,7 +33,7 @@ func TestValidateMember(t *testing.T) {
 func TestMemberRefs(t *testing.T) {
 	ctx := context.Background()
 	var diags diag.Diagnostics
-	set := setOfStrings(ctx, []string{"trk1", "24"}, &diags)
+	set := setOfStrings(ctx, memberType{}, []string{"trk1", "24"}, &diags)
 	got := memberRefs(ctx, set, &diags)
 	if diags.HasError() {
 		t.Fatalf("diagnostics: %v", diags)
@@ -53,7 +53,7 @@ func TestMemberRefs(t *testing.T) {
 func TestSetOfStringsNilIsEmpty(t *testing.T) {
 	ctx := context.Background()
 	var diags diag.Diagnostics
-	s := setOfStrings(ctx, nil, &diags)
+	s := setOfStrings(ctx, memberType{}, nil, &diags)
 	if s.IsNull() || len(s.Elements()) != 0 {
 		t.Fatalf("setOfStrings(nil) = %v, want empty set", s)
 	}

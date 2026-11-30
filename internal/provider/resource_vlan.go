@@ -56,13 +56,15 @@ func validateMember(s string) error {
 
 // memberSetAttribute is the schema shared by the tagged and untagged
 // member sets. Leaving the set unset means "no members of this kind",
-// which the empty-set default makes explicit in the plan.
+// which the empty-set default makes explicit in the plan. Elements are
+// memberType, so "trk1" and "Trk1" are the same member (see
+// member_type.go).
 func memberSetAttribute(desc string) schema.SetAttribute {
 	return schema.SetAttribute{
-		ElementType: types.StringType,
+		ElementType: memberType{},
 		Optional:    true,
 		Computed:    true,
-		Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})),
+		Default:     setdefault.StaticValue(types.SetValueMust(memberType{}, []attr.Value{})),
 		Description: desc,
 		Validators: []validator.Set{
 			setvalidator.ValueStringsAre(stringFunc{
@@ -248,8 +250,8 @@ func (r *vlanResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 		ID:       types.StringValue(strconv.Itoa(id)),
 		VLANID:   types.Int64Value(int64(id)),
 		Name:     types.StringValue(vlan.Name),
-		Tagged:   setOfStrings(ctx, vlan.Tagged, &resp.Diagnostics),
-		Untagged: setOfStrings(ctx, vlan.Untagged, &resp.Diagnostics),
+		Tagged:   setOfStrings(ctx, memberType{}, vlan.Tagged, &resp.Diagnostics),
+		Untagged: setOfStrings(ctx, memberType{}, vlan.Untagged, &resp.Diagnostics),
 		DHCP:     types.BoolValue(vlan.DHCP),
 	}
 	if resp.Diagnostics.HasError() {

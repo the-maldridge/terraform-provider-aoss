@@ -115,7 +115,10 @@ startup config.
   columns have trailing spaces, so trim them.
 - **Member references** are canonical strings: ports as `"24"`, trunks as
   `"Trk1"`. Parse with `client.ParseMember`/range helpers and do not
-  hand-format them.
+  hand-format them. In Terraform, member sets use the `memberType` custom
+  element type (`internal/provider/member_type.go`), whose semantic
+  equality keeps the user's spelling (`trk1`) in state instead of the
+  switch's (`Trk1`). Use it for any new attribute holding members.
 
 ## Testing
 
