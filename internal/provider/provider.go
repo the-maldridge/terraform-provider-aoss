@@ -148,6 +148,7 @@ func (p *aossProvider) Resources(context.Context) []func() resource.Resource {
 		NewInterfaceResource,
 		NewManagementVLANResource,
 		NewPrimaryVLANResource,
+		NewStaticRouteResource,
 		NewTrunkResource,
 		NewVLANResource,
 	}

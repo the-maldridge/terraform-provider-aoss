@@ -107,6 +107,21 @@ resource "aoss_primary_vlan" "this" {
 }
 ```
 
+### `aoss_static_route`
+
+Manages one IPv4 static route (`ip route <network> <mask> <next-hop>`).
+`destination` is a CIDR network with no host bits set; `next_hop` is a
+gateway address, `blackhole` or `reject`. A destination may have
+several routes with different next hops. Changing either attribute
+replaces the route. Import with `<destination>,<next-hop>`.
+
+```hcl
+resource "aoss_static_route" "default" {
+  destination = "0.0.0.0/0"
+  next_hop    = "172.16.34.1"
+}
+```
+
 ### `aoss_trunk`
 
 Creates a trunk circuit (`trunk <ports> <name> <mode>` in the root

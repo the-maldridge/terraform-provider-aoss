@@ -26,6 +26,9 @@ type fakeSwitch struct {
 	prompt string
 	// configErr, if set, fails the next SendConfig and is then cleared.
 	configErr error
+	// onConfig, if set, is called with each config sent (with mu held) so
+	// a test can update shows to reflect the change.
+	onConfig func(input string)
 
 	dials         int
 	closes        int
@@ -96,6 +99,9 @@ func (c *fakeConn) SendConfig(_ context.Context, input string) error {
 		return err
 	}
 	f.config = append(f.config, input)
+	if f.onConfig != nil {
+		f.onConfig(input)
+	}
 	return nil
 }
 
