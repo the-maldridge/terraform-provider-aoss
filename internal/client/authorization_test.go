@@ -228,3 +228,20 @@ func TestLocalUserGroup(t *testing.T) {
 		t.Fatal("manager is not a local user")
 	}
 }
+
+func TestAuthRulesDiff(t *testing.T) {
+	cur := map[int]AuthRule{1: {Command: "a", Permit: true}, 2: {Command: "b", Permit: true}, 4: {Command: "d", Permit: true}}
+	want := []AuthRule{{Command: "a", Permit: true}, {Command: "x", Permit: true}, {Command: "c", Permit: true}}
+	got := AuthRulesDiff("g", cur, want)
+	exp := []string{
+		`rule 2: switch has [aaa authorization group "g" 2 match-command "b" permit], want [aaa authorization group "g" 2 match-command "x" permit]`,
+		`rule 3: missing on switch, want [aaa authorization group "g" 3 match-command "c" permit]`,
+		`rule 4: switch has extra [aaa authorization group "g" 4 match-command "d" permit]`,
+	}
+	if !reflect.DeepEqual(got, exp) {
+		t.Fatalf("got\n%s", strings.Join(got, "\n"))
+	}
+	if d := AuthRulesDiff("g", rulesMap(want), want); d != nil {
+		t.Fatalf("equal rules diff = %v", d)
+	}
+}

@@ -243,8 +243,12 @@ func (r *authGroupResource) write(ctx context.Context, plan tfsdkGetter, state t
 		if after, err = readAuthGroup(ctx, cl, name); err != nil {
 			return err
 		}
-		if after == nil || !client.AuthRulesEqual(after.Rules, desired) {
-			return fmt.Errorf("authorization group %q on the switch does not match the configured rules after the change", name)
+		var afterRules map[int]client.AuthRule
+		if after != nil {
+			afterRules = after.Rules
+		}
+		if diff := client.AuthRulesDiff(name, afterRules, desired); len(diff) > 0 {
+			return fmt.Errorf("authorization group %q on the switch does not match the configured rules after the change:\n%s", name, strings.Join(diff, "\n"))
 		}
 		return nil
 	})

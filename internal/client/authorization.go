@@ -204,3 +204,39 @@ func LocalUserGroup(groups map[string]*AuthGroup, user string) (string, bool) {
 	}
 	return "", false
 }
+
+// AuthRulesDiff describes how the switch's rules differ from desired,
+// one entry per differing sequence number, or nil when they match.
+func AuthRulesDiff(group string, current map[int]AuthRule, desired []AuthRule) []string {
+	var out []string
+	seqs := map[int]bool{}
+	for seq := range current {
+		seqs[seq] = true
+	}
+	for i := range desired {
+		seqs[i+1] = true
+	}
+	ordered := make([]int, 0, len(seqs))
+	for seq := range seqs {
+		ordered = append(ordered, seq)
+	}
+	sort.Ints(ordered)
+	for _, seq := range ordered {
+		cur, have := current[seq]
+		var want AuthRule
+		wanted := seq <= len(desired)
+		if wanted {
+			want = desired[seq-1]
+		}
+		switch {
+		case have && wanted && cur == want:
+		case have && wanted:
+			out = append(out, fmt.Sprintf("rule %d: switch has [%s], want [%s]", seq, AuthRuleCommand(group, seq, cur), AuthRuleCommand(group, seq, want)))
+		case have:
+			out = append(out, fmt.Sprintf("rule %d: switch has extra [%s]", seq, AuthRuleCommand(group, seq, cur)))
+		default:
+			out = append(out, fmt.Sprintf("rule %d: missing on switch, want [%s]", seq, AuthRuleCommand(group, seq, want)))
+		}
+	}
+	return out
+}
