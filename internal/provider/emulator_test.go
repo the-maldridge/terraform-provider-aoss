@@ -2,6 +2,8 @@ package provider
 
 import (
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -13,7 +15,20 @@ import (
 func emulate(f *fakeSwitch, ignore ...string) {
 	f.onConfig = func(input string) {
 		rc := f.shows["show running-config"]
+		iface := "" // the interface block being configured, if any
 		for _, line := range strings.Split(input, "\n") {
+			if strings.HasPrefix(line, "interface ") {
+				iface = strings.TrimPrefix(line, "interface ")
+				continue
+			}
+			if line == "exit" {
+				iface = ""
+				continue
+			}
+			if iface != "" {
+				rc = emulateInterfaceLine(rc, iface, line)
+				continue
+			}
 			skip := false
 			for _, ig := range ignore {
 				if line == ig {
@@ -28,7 +43,10 @@ func emulate(f *fakeSwitch, ignore ...string) {
 	}
 }
 
-var emuCommunityRe = regexp.MustCompile(`^(no )?snmp-server community "([^"]*)"(.*)$`)
+var (
+	emuCommunityRe = regexp.MustCompile(`^(no )?snmp-server community "([^"]*)"(.*)$`)
+	emuSnoopVLANRe = regexp.MustCompile(`^(no )?dhcp-snooping vlan (.+)$`)
+)
 
 func emulateLine(rc, line string) string {
 	switch line {
@@ -49,6 +67,43 @@ func emulateLine(rc, line string) string {
 	case "no tftp server":
 		return addRootLine(rc, line)
 	}
+	switch line {
+	case "dhcp-snooping":
+		return addRootLine(rc, line)
+	case "no dhcp-snooping":
+		return removeRootLine(rc, "dhcp-snooping")
+	}
+	if m := emuSnoopVLANRe.FindStringSubmatch(line); m != nil {
+		// Keep one line listing the inspected VLANs, as the switch does.
+		have := map[string]bool{}
+		for _, l := range rootLinesOf(rc) {
+			if v, ok := strings.CutPrefix(l, "dhcp-snooping vlan "); ok {
+				for _, id := range strings.Fields(v) {
+					have[id] = true
+				}
+			}
+		}
+		for _, id := range strings.Fields(m[2]) {
+			have[id] = m[1] == ""
+		}
+		rc = removeRootLinePrefix(rc, "dhcp-snooping vlan ")
+		var ids []int
+		for id, on := range have {
+			if on {
+				n, _ := strconv.Atoi(id)
+				ids = append(ids, n)
+			}
+		}
+		if len(ids) > 0 {
+			sort.Ints(ids)
+			parts := make([]string, len(ids))
+			for i, n := range ids {
+				parts[i] = strconv.Itoa(n)
+			}
+			rc = addRootLine(rc, "dhcp-snooping vlan "+strings.Join(parts, " "))
+		}
+		return rc
+	}
 	if m := emuCommunityRe.FindStringSubmatch(line); m != nil {
 		rc = removeRootLinePrefix(rc, `snmp-server community "`+m[2]+`"`)
 		if m[1] == "" {
@@ -65,6 +120,56 @@ func emulateLine(rc, line string) string {
 		return rc
 	}
 	return rc
+}
+
+// emulateInterfaceLine applies line inside "interface <name>": the block
+// is created if needed and dropped when it becomes empty.
+func emulateInterfaceLine(rc, name, line string) string {
+	lines := rootLinesOf(rc)
+	header := "interface " + name
+	start := -1
+	for i, l := range lines {
+		if l == header {
+			start = i
+		}
+	}
+	var body []string
+	if start >= 0 {
+		end := start + 1
+		for end < len(lines) && strings.HasPrefix(lines[end], " ") {
+			if strings.TrimSpace(lines[end]) != "exit" {
+				body = append(body, strings.TrimSpace(lines[end]))
+			}
+			end++
+		}
+		lines = append(lines[:start], lines[end:]...)
+	}
+	if neg, ok := strings.CutPrefix(line, "no "); ok {
+		var kept []string
+		for _, b := range body {
+			if b != neg {
+				kept = append(kept, b)
+			}
+		}
+		body = kept
+	} else {
+		present := false
+		for _, b := range body {
+			present = present || b == line
+		}
+		if !present {
+			body = append(body, line)
+		}
+	}
+	if len(body) > 0 {
+		block := []string{header}
+		for _, b := range body {
+			block = append(block, "   "+b)
+		}
+		block = append(block, "   exit")
+		lines = append(lines, block...)
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 func rootLinesOf(rc string) []string {

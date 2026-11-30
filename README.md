@@ -59,6 +59,25 @@ stderr, so redirect it when filtering:
 
 ## Resources
 
+### `aoss_dhcp_snooping`
+
+Manages DHCP snooping: whether it is enabled (`dhcp-snooping`), the
+VLANs it inspects (`dhcp-snooping vlan`), and the ports and trunks
+trusted to carry DHCP server replies (`dhcp-snooping trust` in their
+`interface` blocks, including `interface Trk<N>`). Declare it once per
+switch. Once snooping is enabled, DHCP replies on untrusted ports are
+dropped, so trust every port or trunk facing a legitimate DHCP server.
+Trust and VLANs are set before snooping is enabled and snooping is
+disabled before they are removed. Destroying the resource disables
+snooping and removes its VLANs and trust.
+
+```hcl
+resource "aoss_dhcp_snooping" "this" {
+  vlans         = [10, 15, 25, 30]
+  trusted_ports = ["Trk1"]
+}
+```
+
 ### `aoss_hostname`
 
 Sets the switch hostname (`hostname <name>` in configuration mode).

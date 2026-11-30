@@ -71,3 +71,14 @@ func stringsFromSet(ctx context.Context, s types.Set, diags *diag.Diagnostics) [
 	diags.Append(s.ElementsAs(ctx, &out, false)...)
 	return out
 }
+
+// tfsdkGetter is satisfied by tfsdk.Plan, tfsdk.State and tfsdk.Config,
+// so Create and Update can share one write path.
+type tfsdkGetter interface {
+	Get(ctx context.Context, target any) diag.Diagnostics
+}
+
+// tfsdkSetter is satisfied by *tfsdk.State.
+type tfsdkSetter interface {
+	Set(ctx context.Context, val any) diag.Diagnostics
+}
