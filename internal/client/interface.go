@@ -13,7 +13,7 @@ import (
 // interface with no port number.
 
 var interfaceBlockRe = regexp.MustCompile(`^interface (\d+)$`)
-var interfaceNameRe = regexp.MustCompile(`^\s+name "([^"]*)"`)
+var interfaceNameRe = regexp.MustCompile(`^\s+name "([^"]*)"\s*$`)
 var interfaceDisableRe = regexp.MustCompile(`^\s+disable\s*$`)
 
 // InterfaceConfig is the effective configuration of one physical port as
@@ -60,6 +60,8 @@ func ParseRunningConfigInterfaces(output string) (map[int]InterfaceConfig, error
 					cur = &InterfaceConfig{Port: number}
 				}
 				cur.Name = m[1]
+			} else if strings.HasPrefix(trimmed, "name ") {
+				return nil, halfRead(line)
 			} else if interfaceDisableRe.MatchString(line) {
 				if cur == nil {
 					cur = &InterfaceConfig{Port: number}

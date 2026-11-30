@@ -124,7 +124,11 @@ func readSNMPCommunity(ctx context.Context, cl *session, name string) (client.SN
 	if err != nil {
 		return client.SNMPCommunity{}, false, err
 	}
-	c, ok := client.ParseRunningConfigSNMPCommunities(output)[name]
+	communities, err := client.ParseRunningConfigSNMPCommunities(output)
+	if err != nil {
+		return client.SNMPCommunity{}, false, err
+	}
+	c, ok := communities[name]
 	return c, ok, nil
 }
 

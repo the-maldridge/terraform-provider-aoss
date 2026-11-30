@@ -73,6 +73,9 @@ func ParseRunningConfigDHCPSnooping(output string) (DHCPSnooping, error) {
 		}
 		m := dhcpSnoopingVLANRe.FindStringSubmatch(line)
 		if m == nil {
+			if line == "dhcp-snooping vlan" {
+				return DHCPSnooping{}, halfRead(line)
+			}
 			continue
 		}
 		ids, err := parseVLANList(m[1])

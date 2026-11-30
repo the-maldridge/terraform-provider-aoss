@@ -46,6 +46,9 @@ func ParseRunningConfigRoutes(output string) ([]StaticRoute, error) {
 		}
 		m := routeLineRe.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
+			if strings.HasPrefix(line, "ip route ") {
+				return nil, halfRead(line)
+			}
 			continue
 		}
 		dest, err := prefixFromMask(m[1], m[2])

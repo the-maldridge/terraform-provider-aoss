@@ -118,7 +118,10 @@ func TestParseRunningConfigSNMPCommunities(t *testing.T) {
 		`snmp-server community "ro" operator unrestricted`,
 		`snmp-server contact "noc"`,
 	}, "\n")
-	got := ParseRunningConfigSNMPCommunities(cfg)
+	got, err := ParseRunningConfigSNMPCommunities(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]SNMPCommunity{
 		"public": {Name: "public", Access: "operator", Restricted: true},
 		"ops":    {Name: "ops", Access: "manager", Restricted: true},
@@ -136,7 +139,11 @@ func TestSNMPCommunityCommandRoundTrip(t *testing.T) {
 		{Name: "rw!x#1", Access: "manager", Restricted: false},
 	} {
 		line := SNMPCommunityCommand(c)
-		got := ParseRunningConfigSNMPCommunities(line)[c.Name]
+		all, err := ParseRunningConfigSNMPCommunities(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := all[c.Name]
 		if got != c {
 			t.Fatalf("%q parsed as %+v, want %+v", line, got, c)
 		}

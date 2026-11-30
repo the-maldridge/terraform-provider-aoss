@@ -103,11 +103,14 @@ func ValidateSNMPCommunityName(name string) error {
 
 // ParseRunningConfigSNMPCommunities parses every root-level SNMP
 // community line, keyed by community name.
-func ParseRunningConfigSNMPCommunities(output string) map[string]SNMPCommunity {
+func ParseRunningConfigSNMPCommunities(output string) (map[string]SNMPCommunity, error) {
 	out := make(map[string]SNMPCommunity)
 	for _, line := range rootLines(output) {
 		m := snmpCommunityRe.FindStringSubmatch(line)
 		if m == nil {
+			if strings.HasPrefix(line, "snmp-server community ") {
+				return nil, halfRead(line)
+			}
 			continue
 		}
 		c := SNMPCommunity{Name: m[1], Access: SNMPAccessOperator, Restricted: true}
@@ -123,7 +126,7 @@ func ParseRunningConfigSNMPCommunities(output string) map[string]SNMPCommunity {
 		}
 		out[c.Name] = c
 	}
-	return out
+	return out, nil
 }
 
 // SNMPCommunityCommand returns the line that creates or updates the
@@ -134,6 +137,14 @@ func SNMPCommunityCommand(c SNMPCommunity) string {
 		view = "unrestricted"
 	}
 	return fmt.Sprintf("snmp-server community %q %s %s", c.Name, c.Access, view)
+}
+
+// halfRead reports a running-config line that starts like one the
+// parser handles but does not complete. Skipping such a line would read
+// the setting as absent: for example a line cut in two by output
+// wrapping, which made a configured authorization rule look missing.
+func halfRead(line string) error {
+	return fmt.Errorf("aoss: cannot parse running-config line %q", line)
 }
 
 // rootLines returns the trimmed root-level (unindented, non-empty) lines

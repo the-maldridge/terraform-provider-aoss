@@ -24,7 +24,13 @@ func ParseRunningConfigSTPPortPriorities(output string) (map[string]int, error) 
 	out := make(map[string]int)
 	for _, line := range rootLines(output) {
 		fields := strings.Fields(line)
-		if len(fields) < 4 || fields[0] != "spanning-tree" {
+		if len(fields) < 2 || fields[0] != "spanning-tree" {
+			continue
+		}
+		if fields[len(fields)-1] == "priority" {
+			return nil, halfRead(line)
+		}
+		if len(fields) < 4 {
 			continue
 		}
 		refs, err := ParseMemberRange(fields[1])

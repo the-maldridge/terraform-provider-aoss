@@ -39,6 +39,7 @@ var (
 	vlanBlockRe  = regexp.MustCompile(`^vlan (\d+)$`)
 	vlanNameRe   = regexp.MustCompile(`^name "(.*)"$`)
 	vlanMemberRe = regexp.MustCompile(`^(no )?(tagged|untagged)\s+(.+)$`)
+	vlanMemberKw = regexp.MustCompile(`^(no )?(tagged|untagged)$`)
 )
 
 // ParseRunningConfigVLANs parses every `vlan <id>` block of a
@@ -113,6 +114,8 @@ func ParseRunningConfigVLANs(output string) (map[int]VLANConfig, error) {
 					cur.Untagged = unionMembers(cur.Untagged, members)
 				}
 			}
+		case strings.HasPrefix(trimmed, "name ") || vlanMemberKw.MatchString(trimmed):
+			return nil, halfRead(line)
 		case strings.HasPrefix(trimmed, "ip address dhcp"):
 			cur.DHCP = true
 		case trimmed == "no ip address":

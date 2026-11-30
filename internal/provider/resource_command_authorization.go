@@ -88,7 +88,10 @@ func (r *commandAuthResource) setMethod(ctx context.Context, method string) erro
 		if err != nil {
 			return err
 		}
-		current := client.ParseRunningConfigCommandAuthorization(output)
+		current, err := client.ParseRunningConfigCommandAuthorization(output)
+		if err != nil {
+			return err
+		}
 		if current == method {
 			return nil
 		}
@@ -111,7 +114,11 @@ func (r *commandAuthResource) setMethod(ctx context.Context, method string) erro
 		if err != nil {
 			return err
 		}
-		if after := client.ParseRunningConfigCommandAuthorization(output); after != method {
+		after, err := client.ParseRunningConfigCommandAuthorization(output)
+		if err != nil {
+			return err
+		}
+		if after != method {
 			return fmt.Errorf("command authorization is %q on the switch after the change, want %q", after, method)
 		}
 		return nil
@@ -147,8 +154,8 @@ func (r *commandAuthResource) Read(ctx context.Context, req resource.ReadRequest
 		if err != nil {
 			return err
 		}
-		method = client.ParseRunningConfigCommandAuthorization(output)
-		return nil
+		method, err = client.ParseRunningConfigCommandAuthorization(output)
+		return err
 	})
 	if err != nil {
 		resp.Diagnostics.AddError("Error reading command authorization", err.Error())

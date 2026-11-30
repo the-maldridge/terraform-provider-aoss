@@ -34,8 +34,11 @@ var (
 	authRulePrefixRe = regexp.MustCompile(`^aaa authorization group "[^"]*" \d+ match-command `)
 	authRuleRe       = regexp.MustCompile(`^aaa authorization group "([^"]*)" (\d+) match-command "(.*)" (permit|deny)( log)?$`)
 	authUserRe       = regexp.MustCompile(`^aaa authentication local-user "([^"]*)" group "([^"]*)"`)
-	authGroupNameRe  = regexp.MustCompile(`^[!#-\[\]-~][ !#-\[\]-~]{0,63}$`)
-	matchCommandRe   = regexp.MustCompile(`^[ !#-~]+$`)
+	// authUserPartRe matches a local-user line cut short before its
+	// group name is complete.
+	authUserPartRe  = regexp.MustCompile(`^aaa authentication local-user "[^"]*(?:"(?: group(?: "[^"]*)?)?)?$`)
+	authGroupNameRe = regexp.MustCompile(`^[!#-\[\]-~][ !#-\[\]-~]{0,63}$`)
+	matchCommandRe  = regexp.MustCompile(`^[ !#-~]+$`)
 )
 
 // ValidateAuthGroupName checks a group name: 1-64 printable characters
@@ -88,11 +91,16 @@ func ParseRunningConfigAuthGroups(output string) (map[string]*AuthGroup, error) 
 		if authRulePrefixRe.MatchString(line) {
 			// A rule line in an unexpected form. Skipping it would make
 			// the rule look absent and the provider re-send it.
-			return nil, fmt.Errorf("aoss: cannot parse authorization rule %q", line)
+			return nil, halfRead(line)
 		}
 		if m := authUserRe.FindStringSubmatch(line); m != nil {
 			g := authGroup(groups, m[2])
 			g.Users = append(g.Users, m[1])
+			continue
+		}
+		if authUserPartRe.MatchString(line) {
+			// Missing a user would let a group it is in be destroyed.
+			return nil, halfRead(line)
 		}
 	}
 	for _, g := range groups {
@@ -178,14 +186,17 @@ var commandAuthRe = regexp.MustCompile(`^aaa authorization commands (\S+)$`)
 // root `aaa authorization commands <method>` line, or "none" when there is
 // none (the switch does not print the default). `access-level` lines are
 // a separate setting and ignored.
-func ParseRunningConfigCommandAuthorization(output string) string {
+func ParseRunningConfigCommandAuthorization(output string) (string, error) {
 	method := CommandAuthNone
 	for _, line := range rootLines(output) {
+		if line == "aaa authorization commands" || line == "aaa authorization commands access-level" {
+			return "", halfRead(line)
+		}
 		if m := commandAuthRe.FindStringSubmatch(line); m != nil && m[1] != "access-level" {
 			method = m[1]
 		}
 	}
-	return method
+	return method, nil
 }
 
 // CommandAuthorizationCommand returns the line that sets method. "none"

@@ -36,6 +36,9 @@ func ParseRunningConfigTrunks(output string) (map[string]TrunkConfig, error) {
 		}
 		m := trunkLineRe.FindStringSubmatch(strings.TrimSpace(line))
 		if m == nil {
+			if strings.HasPrefix(strings.ToLower(line), "trunk ") {
+				return nil, halfRead(line)
+			}
 			continue
 		}
 		name := strings.ToLower(m[2])

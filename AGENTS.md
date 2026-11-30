@@ -131,7 +131,9 @@ startup config.
   80 columns, at a word boundary, so a long running-config line arrives
   as two lines. `Client.Open` sends `terminal width 1920` on live
   sessions. Fixture clients skip it because the recordings predate it.
-  Parsers should reject a line they half-recognize rather than skip it.
+  Parsers reject a line they half-recognize (`halfRead` in
+  `internal/client/management.go`) rather than skip it; add a case to
+  `halfread_test.go` for each new running-config parser.
 - **TextFSM templates** use gotextfsm: put named captures in the rule
   lines and keep `Value` lines free of `(?P`. Values from fixed-width
   columns have trailing spaces, so trim them.

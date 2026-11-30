@@ -205,12 +205,12 @@ func TestParseRunningConfigCommandAuthorization(t *testing.T) {
 		"interface 1\n   aaa authorization commands local\n   exit\n":                         "none",
 	}
 	for cfg, want := range tests {
-		if got := ParseRunningConfigCommandAuthorization(cfg); got != want {
-			t.Errorf("%q: got %q, want %q", cfg, got, want)
+		if got, err := ParseRunningConfigCommandAuthorization(cfg); err != nil || got != want {
+			t.Errorf("%q: got %q, %v, want %q", cfg, got, err, want)
 		}
 	}
 	for _, m := range []string{CommandAuthLocal, CommandAuthNone} {
-		if got := ParseRunningConfigCommandAuthorization(CommandAuthorizationCommand(m)); got != m {
+		if got, _ := ParseRunningConfigCommandAuthorization(CommandAuthorizationCommand(m)); got != m {
 			t.Errorf("round trip %q = %q", m, got)
 		}
 	}
