@@ -72,6 +72,13 @@ Requires Go per `go.mod` (1.26+). Tests need no switch or credentials; run
    - `session.SendConfig` and `session.RemoveVLAN` clear the cache before
      touching the switch. Any new mutating operation must go through a
      `session` method that does the same, or later reads will be stale.
+   - The SSH session stays open for 5 seconds after an operation
+     (`defaultIdleTimeout`) so back-to-back operations share one login.
+     Any error from a switch command discards it (route new commands
+     through `session.fail`). Before reuse it is probed with `GetPrompt`
+     and must be at a privileged exec prompt, or it is replaced. That
+     probe is the only automatic reconnect: a failure after it fails the
+     operation, because part of a change may already have been applied.
 3. Reads run `show running-config` (or another `show`) and parse it with
    the `client.Parse*` functions. The running config is the source of truth.
    If the object is gone, call `resp.State.RemoveResource(ctx)`. Read takes

@@ -20,9 +20,10 @@ type Config struct {
 	Username string
 	Password string
 
-	// cache holds show output shared by every resource and data source of
-	// this provider instance; see showCache. Created on first use.
-	cache *showCache
+	// state holds the show cache and kept-open SSH session shared by every
+	// resource and data source of this provider instance; see switchState.
+	// Created on first use.
+	state *switchState
 	// dial opens a switch session; nil means dialSwitch. Tests replace it
 	// with a fake switch.
 	dial func(context.Context, *Config) (switchClient, error)

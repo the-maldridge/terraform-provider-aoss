@@ -4,32 +4,75 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
-// fakeSwitch is an in-memory switchClient that serves canned show output
-// and records what the provider asked of it.
+// fakeSwitch is an in-memory switch that serves canned show output and
+// records what the provider asked of it. Each dial returns a new
+// fakeConn, so tests can tell logins apart. The idle timer closes
+// connections from its own goroutine, so fields are guarded by mu.
 type fakeSwitch struct {
+	mu sync.Mutex
+
 	shows   map[string]string
 	showErr error
+	// prompt is what a probe sees; "" means "idf02#".
+	prompt string
+	// configErr, if set, fails the next SendConfig and is then cleared.
+	configErr error
 
-	dials   int
-	closes  int
-	showLog []string
-	config  []string
-	removed []int
+	dials         int
+	closes        int
+	probes        int
+	useAfterClose int
+	showLog       []string
+	config        []string
+	removed       []int
+	conns         []*fakeConn
+}
+
+// fakeConn is one SSH session to a fakeSwitch.
+type fakeConn struct {
+	sw     *fakeSwitch
+	closed bool
+	// dead makes every command fail, as after an idle disconnect.
+	dead bool
 }
 
 func (f *fakeSwitch) dial(context.Context, *Config) (switchClient, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.dials++
-	return f, nil
+	c := &fakeConn{sw: f}
+	f.conns = append(f.conns, c)
+	return c, nil
 }
 
-func (f *fakeSwitch) Show(_ context.Context, command string) (string, error) {
+// use checks the connection may be used; callers hold sw.mu.
+func (c *fakeConn) use() error {
+	if c.closed {
+		c.sw.useAfterClose++
+		return errors.New("fake switch: use of closed session")
+	}
+	if c.dead {
+		return errors.New("fake switch: connection reset")
+	}
+	return nil
+}
+
+func (c *fakeConn) Show(_ context.Context, command string) (string, error) {
+	f := c.sw
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := c.use(); err != nil {
+		return "", err
+	}
 	f.showLog = append(f.showLog, command)
 	if f.showErr != nil {
 		return "", f.showErr
@@ -41,22 +84,60 @@ func (f *fakeSwitch) Show(_ context.Context, command string) (string, error) {
 	return out, nil
 }
 
-func (f *fakeSwitch) SendConfig(_ context.Context, input string) error {
+func (c *fakeConn) SendConfig(_ context.Context, input string) error {
+	f := c.sw
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := c.use(); err != nil {
+		return err
+	}
+	if err := f.configErr; err != nil {
+		f.configErr = nil
+		return err
+	}
 	f.config = append(f.config, input)
 	return nil
 }
 
-func (f *fakeSwitch) RemoveVLAN(_ context.Context, id int, _ bool) error {
+func (c *fakeConn) RemoveVLAN(_ context.Context, id int, _ bool) error {
+	f := c.sw
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := c.use(); err != nil {
+		return err
+	}
 	f.removed = append(f.removed, id)
 	return nil
 }
 
-func (f *fakeSwitch) Close(context.Context) error {
-	f.closes++
+func (c *fakeConn) Prompt(context.Context) (string, error) {
+	f := c.sw
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.probes++
+	if err := c.use(); err != nil {
+		return "", err
+	}
+	if f.prompt == "" {
+		return "idf02#", nil
+	}
+	return f.prompt, nil
+}
+
+func (c *fakeConn) Close(context.Context) error {
+	f := c.sw
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !c.closed {
+		c.closed = true
+		f.closes++
+	}
 	return nil
 }
 
 func (f *fakeSwitch) count(command string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	n := 0
 	for _, c := range f.showLog {
 		if c == command {
@@ -66,8 +147,39 @@ func (f *fakeSwitch) count(command string) int {
 	return n
 }
 
+// stats returns dials, closes and probes.
+func (f *fakeSwitch) stats() (dials, closes, probes int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.dials, f.closes, f.probes
+}
+
 func newFakeConfig(f *fakeSwitch) *Config {
 	return &Config{Host: "fake", Username: "u", Password: "p", dial: f.dial}
+}
+
+// newFakeConfigIdle is newFakeConfig with a custom idle timeout.
+func newFakeConfigIdle(f *fakeSwitch, idle time.Duration) *Config {
+	cfg := newFakeConfig(f)
+	cfg.state = &switchState{idleTimeout: idle}
+	return cfg
+}
+
+// waitFor polls cond for up to two seconds.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func sendConfig(cfg *Config, input string) error {
+	ctx := context.Background()
+	return useSwitch(ctx, cfg, func(s *session) error { return s.SendConfig(ctx, input) })
 }
 
 func TestSessionCachesShow(t *testing.T) {
@@ -90,8 +202,8 @@ func TestSessionCachesShow(t *testing.T) {
 	if got := f.count("show running-config"); got != 1 {
 		t.Fatalf("running-config fetched %d times, want 1", got)
 	}
-	if f.dials != 1 || f.closes != 1 {
-		t.Fatalf("dials=%d closes=%d, want 1 and 1: cache hits must not log in", f.dials, f.closes)
+	if dials, _, probes := f.stats(); dials != 1 || probes != 0 {
+		t.Fatalf("dials=%d probes=%d, want 1 and 0: cache hits must not touch the switch", dials, probes)
 	}
 }
 
@@ -129,8 +241,8 @@ func TestSessionWriteInvalidatesCache(t *testing.T) {
 	if got := f.count("show running-config"); got != 3 {
 		t.Fatalf("running-config fetched %d times, want 3", got)
 	}
-	if f.dials != 1 {
-		t.Fatalf("dials = %d, want one session for the whole callback", f.dials)
+	if dials, _, _ := f.stats(); dials != 1 {
+		t.Fatalf("dials = %d, want one session for the whole callback", dials)
 	}
 }
 
@@ -209,9 +321,9 @@ func TestRefreshFetchesRunningConfigOnce(t *testing.T) {
 	failOnDiags(t, "ConfigureProvider", cresp.Diagnostics)
 
 	// Ids present in the fixture running config, in a fixed order:
-	// aoss_interface last, so the first three refreshes share one login
-	// and running-config fetch, and the interface refresh logs in once more
-	// only for "show interfaces".
+	// aoss_interface last, so the first three refreshes are served from
+	// one running-config fetch and the interface refresh reuses the open
+	// session (after a probe) for "show interfaces".
 	refresh := []struct{ typ, id string }{
 		{"aoss_hostname", "idf02"},
 		{"aoss_vlan", "30"},
@@ -244,8 +356,8 @@ func TestRefreshFetchesRunningConfigOnce(t *testing.T) {
 	if got := f.count("show interfaces"); got != 1 {
 		t.Errorf("show interfaces ran %d times, want 1", got)
 	}
-	if f.dials != 2 {
-		t.Errorf("logged in %d times, want 2 (once per distinct show command)", f.dials)
+	if dials, _, probes := f.stats(); dials != 1 || probes != 1 {
+		t.Errorf("dials=%d probes=%d, want one login reused once", dials, probes)
 	}
 }
 
@@ -278,5 +390,129 @@ func failOnDiags(t *testing.T, what string, diags []*tfprotov6.Diagnostic) {
 		if d.Severity == tfprotov6.DiagnosticSeverityError {
 			t.Fatalf("%s: %s: %s", what, d.Summary, d.Detail)
 		}
+	}
+}
+
+func TestSessionReusedAcrossOperations(t *testing.T) {
+	f := &fakeSwitch{}
+	cfg := newFakeConfig(f)
+	for _, line := range []string{"vlan 5", "vlan 6", "vlan 7"} {
+		if err := sendConfig(cfg, line); err != nil {
+			t.Fatalf("SendConfig %q: %v", line, err)
+		}
+	}
+	dials, closes, probes := f.stats()
+	if dials != 1 || closes != 0 || probes != 2 {
+		t.Fatalf("dials=%d closes=%d probes=%d, want 1 login kept open and probed before each reuse", dials, closes, probes)
+	}
+}
+
+func TestSessionClosedAfterIdle(t *testing.T) {
+	f := &fakeSwitch{}
+	cfg := newFakeConfigIdle(f, 20*time.Millisecond)
+	if err := sendConfig(cfg, "vlan 5"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "idle close", func() bool { _, closes, _ := f.stats(); return closes == 1 })
+	if err := sendConfig(cfg, "vlan 6"); err != nil {
+		t.Fatal(err)
+	}
+	dials, _, probes := f.stats()
+	if dials != 2 || probes != 0 {
+		t.Fatalf("dials=%d probes=%d, want a fresh login after the idle close", dials, probes)
+	}
+	if f.useAfterClose != 0 {
+		t.Fatalf("closed session used %d times", f.useAfterClose)
+	}
+}
+
+func TestSessionIdleTimerResetByActivity(t *testing.T) {
+	f := &fakeSwitch{}
+	cfg := newFakeConfigIdle(f, 200*time.Millisecond)
+	for i := 0; i < 3; i++ {
+		if err := sendConfig(cfg, "vlan 5"); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(120 * time.Millisecond)
+	}
+	// 360ms have passed since the first operation, but never 200ms idle.
+	if dials, closes, _ := f.stats(); dials != 1 || closes != 0 {
+		t.Fatalf("dials=%d closes=%d, want the session kept open while busy", dials, closes)
+	}
+	waitFor(t, "idle close", func() bool { _, closes, _ := f.stats(); return closes == 1 })
+}
+
+func TestSessionDiscardedOnError(t *testing.T) {
+	f := &fakeSwitch{configErr: errors.New("timeout")}
+	cfg := newFakeConfig(f)
+	if err := sendConfig(cfg, "vlan 5"); err == nil {
+		t.Fatal("expected error")
+	}
+	if _, closes, _ := f.stats(); closes != 1 {
+		t.Fatalf("closes = %d, want the failed session closed at once", closes)
+	}
+	if err := sendConfig(cfg, "vlan 6"); err != nil {
+		t.Fatal(err)
+	}
+	dials, _, probes := f.stats()
+	if dials != 2 || probes != 0 {
+		t.Fatalf("dials=%d probes=%d, want a fresh login, not reuse", dials, probes)
+	}
+}
+
+func TestSessionFailureAfterProbeNotRetried(t *testing.T) {
+	f := &fakeSwitch{}
+	cfg := newFakeConfig(f)
+	if err := sendConfig(cfg, "vlan 5"); err != nil {
+		t.Fatal(err)
+	}
+	// The session passes its probe, then the change itself fails: part of
+	// it may have reached the switch, so it must not be resent.
+	f.mu.Lock()
+	f.configErr = errors.New("connection reset mid-change")
+	f.mu.Unlock()
+	if err := sendConfig(cfg, "vlan 6"); err == nil {
+		t.Fatal("expected error")
+	}
+	dials, closes, _ := f.stats()
+	if dials != 1 || closes != 1 {
+		t.Fatalf("dials=%d closes=%d, want no reconnect and the session discarded", dials, closes)
+	}
+	if len(f.config) != 1 {
+		t.Fatalf("config sent %v, want only the first change", f.config)
+	}
+}
+
+func TestSessionReconnectsWhenProbeFails(t *testing.T) {
+	tests := map[string]func(f *fakeSwitch){
+		"dead connection":   func(f *fakeSwitch) { f.conns[0].dead = true },
+		"left in vlan mode": func(f *fakeSwitch) { f.prompt = "idf02(vlan-10)#" },
+		"left in config":    func(f *fakeSwitch) { f.prompt = "idf02(config)#" },
+		"unexpected prompt": func(f *fakeSwitch) { f.prompt = "Press any key to continue" },
+	}
+	for name, breakIt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSwitch{}
+			cfg := newFakeConfig(f)
+			if err := sendConfig(cfg, "vlan 5"); err != nil {
+				t.Fatal(err)
+			}
+			f.mu.Lock()
+			breakIt(f)
+			f.mu.Unlock()
+			if err := sendConfig(cfg, "vlan 6"); err != nil {
+				t.Fatalf("SendConfig after reconnect: %v", err)
+			}
+			dials, closes, probes := f.stats()
+			if dials != 2 || closes != 1 || probes != 1 {
+				t.Fatalf("dials=%d closes=%d probes=%d, want the bad session closed and a fresh login", dials, closes, probes)
+			}
+			if len(f.config) != 2 || f.config[1] != "vlan 6" {
+				t.Fatalf("config sent %v, want vlan 6 sent once on the new session", f.config)
+			}
+			if f.useAfterClose != 0 {
+				t.Fatalf("closed session used %d times", f.useAfterClose)
+			}
+		})
 	}
 }
