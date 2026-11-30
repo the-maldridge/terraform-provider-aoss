@@ -3,12 +3,12 @@
 page_title: "aoss_vlan Resource - terraform-provider-aoss"
 subcategory: ""
 description: |-
-  Manages a VLAN and its member ports and trunk circuits.
+  Manages a VLAN and its member ports and trunk circuits. VLAN 1, the default VLAN, cannot be deleted: destroying it only removes it from state.
 ---
 
 # aoss_vlan (Resource)
 
-Manages a VLAN and its member ports and trunk circuits.
+Manages a VLAN and its member ports and trunk circuits. VLAN 1, the default VLAN, cannot be deleted: destroying it only removes it from state.
 
 ## Example Usage
 

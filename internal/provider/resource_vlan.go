@@ -82,7 +82,7 @@ func (r *vlanResource) Metadata(_ context.Context, req resource.MetadataRequest,
 
 func (r *vlanResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	resp.Schema = schema.Schema{
-		Description: "Manages a VLAN and its member ports and trunk circuits.",
+		Description: "Manages a VLAN and its member ports and trunk circuits. VLAN 1, the default VLAN, cannot be deleted: destroying it only removes it from state.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,
@@ -148,10 +148,19 @@ func readVLANs(ctx context.Context, cl *session) (map[int]client.VLANConfig, err
 	return client.ParseRunningConfigVLANs(output)
 }
 
+// defaultVLAN is the switch's default VLAN. It always exists and the
+// switch refuses to delete it.
+const defaultVLAN = 1
+
 // write moves the VLAN to the planned configuration. When isNew is true
-// the VLAN is assumed absent, as the SDKv2 provider did on create.
+// the VLAN is assumed absent, as the SDKv2 provider did on create, except
+// for the default VLAN, which always exists: its current membership is
+// read so the change is computed against what is really there.
 func (r *vlanResource) write(ctx context.Context, m *vlanModel, isNew bool, diags *diag.Diagnostics) {
 	id := int(m.VLANID.ValueInt64())
+	if id == defaultVLAN {
+		isNew = false
+	}
 	if m.Name.IsUnknown() {
 		// Unset on create: the switch assigns its default name, which the
 		// next refresh records.
@@ -271,6 +280,13 @@ func (r *vlanResource) Delete(ctx context.Context, req resource.DeleteRequest, r
 	if err != nil {
 		resp.Diagnostics.AddError("Invalid resource id",
 			fmt.Sprintf("resource id %q is not a VLAN id: %s", m.ID.ValueString(), err))
+		return
+	}
+	if id == defaultVLAN {
+		// The switch refuses "no vlan 1". Drop the resource from state and
+		// leave the VLAN, and its membership, as it is on the switch.
+		resp.Diagnostics.AddWarning("Default VLAN not deleted",
+			"VLAN 1 is the switch's default VLAN and cannot be deleted. It has been removed from Terraform state and left unchanged on the switch.")
 		return
 	}
 	err = useSwitch(ctx, r.cfg, func(cl *session) error {
