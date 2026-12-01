@@ -99,10 +99,8 @@ func TestCore0RunningConfig(t *testing.T) {
 	})
 
 	t.Run("management services", func(t *testing.T) {
-		// core0 was captured with plaintext web management on (no
-		// "no web-management" line).
 		got := ParseRunningConfigManagementServices(rc)
-		if want := (ManagementServices{WebPlaintext: true, WebSSL: true}); got != want {
+		if want := (ManagementServices{WebSSL: true}); got != want {
 			t.Fatalf("got %+v, want %+v", got, want)
 		}
 	})

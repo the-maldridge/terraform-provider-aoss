@@ -10,6 +10,7 @@ trunk 25-26 trk1 lacp
 trunk 23-24 trk2 lacp
 igmp filter-unknown-mcast
 no telnet-server
+no web-management
 web-management ssl
 ip route 0.0.0.0 0.0.0.0 172.16.34.1
 interface 1

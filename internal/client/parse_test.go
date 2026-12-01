@@ -45,8 +45,8 @@ func TestParseSystem(t *testing.T) {
 		Serial:           "CN68FP41RN",
 		Uptime:           "4 days",
 		MemTotal:         "67,108,864",
-		MemFree:          "37,297,916",
-		CPUUtil:          "47",
+		MemFree:          "37,546,036",
+		CPUUtil:          "58",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseSystem() = %+v, want %+v", got, want)
@@ -66,7 +66,7 @@ func TestParseTime(t *testing.T) {
 		DayOfWeek: "Tue",
 		Month:     "Dec",
 		Day:       "1",
-		Time:      "04:57:17",
+		Time:      "05:38:32",
 		Year:      "2026",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -216,13 +216,13 @@ func TestParseInterfaces(t *testing.T) {
 	// Trk1); every other port is idle.
 	busy := map[int]InterfaceCounters{
 		14: {TotalBytes: "1,818,425,265", TotalFrames: "1,733,382", ErrorsRx: "17"},
-		19: {TotalBytes: "52,309,797", TotalFrames: "157,116"},
-		21: {TotalBytes: "29,848,830", TotalFrames: "416,938"},
-		22: {TotalBytes: "35,012,002", TotalFrames: "462,691"},
-		23: {Trunk: "Trk2", TotalBytes: "1,775,928,690", TotalFrames: "3,864,406"},
-		24: {Trunk: "Trk2", TotalBytes: "1,192,919,035", TotalFrames: "2,986,159"},
-		25: {Trunk: "Trk1", TotalBytes: "3,179,554,008", TotalFrames: "6,021,754"},
-		26: {Trunk: "Trk1", TotalBytes: "1,042,059,377", TotalFrames: "2,955,756"},
+		19: {TotalBytes: "56,705,206", TotalFrames: "164,914"},
+		21: {TotalBytes: "30,372,077", TotalFrames: "423,700"},
+		22: {TotalBytes: "35,569,177", TotalFrames: "469,751"},
+		23: {Trunk: "Trk2", TotalBytes: "1,797,183,536", TotalFrames: "3,919,845"},
+		24: {Trunk: "Trk2", TotalBytes: "1,263,583,455", TotalFrames: "3,088,957"},
+		25: {Trunk: "Trk1", TotalBytes: "3,248,402,777", TotalFrames: "6,105,408"},
+		26: {Trunk: "Trk1", TotalBytes: "1,058,591,455", TotalFrames: "3,013,851"},
 	}
 	want := make([]InterfaceCounters, 0, 28)
 	for port := 1; port <= 28; port++ {

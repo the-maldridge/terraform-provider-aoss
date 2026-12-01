@@ -14,10 +14,10 @@
   ROM Version        : YA.15.20             Serial Number      : CN68FP41RN  
 
   Up Time            : 4 days               Memory   - Total   : 67,108,864  
-  CPU Util (%)       : 47                              Free    : 37,297,916  
+  CPU Util (%)       : 58                              Free    : 37,546,036  
 
-  IP Mgmt  - Pkts Rx : 940,638              Packet   - Total   : 3022        
-             Pkts Tx : 771,536              Buffers    Free    : 2896        
+  IP Mgmt  - Pkts Rx : 951,155              Packet   - Total   : 3022        
+             Pkts Tx : 779,813              Buffers    Free    : 2904        
                                                        Lowest  : 2861        
                                                        Missed  : 0           
 
