@@ -13,6 +13,21 @@ import (
 // priorities, a static route and hardened management. Every
 // running-config parser is checked against it, which the sparse lab
 // fixture cannot do.
+// bareRunningConfig is the running config of a switch at its defaults:
+// no trunks, DHCP snooping, IGMP, or changed system settings. core0 has
+// all of them configured, so absence is tested against this instead.
+const bareRunningConfig = `Running configuration:
+
+; J9773A Configuration Editor; Created on release #YA.16.11.0026
+; Ver #14:41.44.00.04.19.02.13.98.82.34.61.18.28.f3.84.9c.63.ff.37.27:05
+hostname "HP-2530-24G-PoEP"
+vlan 1
+   name "DEFAULT_VLAN"
+   untagged 1-28
+   ip address dhcp-bootp
+   exit
+`
+
 func core0RunningConfig(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile("../../fixtures/aoss_core0/running_config.cfg")
@@ -47,28 +62,6 @@ func TestCore0RunningConfig(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %+v", got)
-		}
-	})
-
-	t.Run("vlans", func(t *testing.T) {
-		got, err := ParseRunningConfigVLANs(rc)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(got) != 8 {
-			t.Fatalf("parsed %d vlans, want 8", len(got))
-		}
-		trunks := []string{"Trk1", "Trk2"}
-		for id, want := range map[int]VLANConfig{
-			// `no untagged 19-22` then `untagged 1-18,27-28,Trk1-Trk2`.
-			1:   {ID: 1, Name: "DEFAULT_VLAN", Tagged: []string{}, Untagged: append(seqMembers(1, 18), "27", "28", "Trk1", "Trk2")},
-			25:  {ID: 25, Name: "Media", Tagged: trunks, Untagged: []string{"19"}},
-			30:  {ID: 30, Name: "Management", Tagged: trunks, Untagged: []string{"21", "22"}, DHCP: true},
-			112: {ID: 112, Name: "Stargate", Tagged: trunks, Untagged: []string{"20"}},
-		} {
-			if !reflect.DeepEqual(got[id], want) {
-				t.Errorf("vlan %d = %+v, want %+v", id, got[id], want)
-			}
 		}
 	})
 

@@ -1,7 +1,6 @@
 package client
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,7 +8,7 @@ import (
 
 func TestParseRunningConfigTrunks(t *testing.T) {
 	input := `
-hostname "idf02"
+hostname "core0"
 trunk 9-10 trk1 lacp
 trunk 24 trk2 trunk
 trunk 1-3,25 trk3 lacp
@@ -43,16 +42,12 @@ interface 24
 }
 
 func TestParseRunningConfigTrunksAbsent(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
-	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
-	}
-	got, err := ParseRunningConfigTrunks(string(data))
+	got, err := ParseRunningConfigTrunks(bareRunningConfig)
 	if err != nil {
 		t.Fatalf("ParseRunningConfigTrunks: %v", err)
 	}
 	if len(got) != 0 {
-		t.Fatalf("parsed %d trunks from fixture, want 0: %v", len(got), got)
+		t.Fatalf("parsed %d trunks from a bare config, want 0: %v", len(got), got)
 	}
 }
 

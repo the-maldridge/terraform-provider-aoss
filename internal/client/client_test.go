@@ -12,19 +12,14 @@ import (
 	"github.com/the-maldridge/bowden/transcript"
 )
 
-const fixturePath = "../../fixtures/aoss/session.transcript"
+const fixturePath = "../../fixtures/aoss_core0/session.transcript"
 
-// replayFixtures are the recorded collector sessions. idf02 is the lab
-// switch, recorded before the collector set the terminal width; core0 is
-// a fully configured switch recorded by cmd/collect on bowden. idf02's
-// recording was converted from a scrapligo trace, so it starts with
-// libscrapli's early return.
+// replayFixtures are the recorded collector sessions: core0, a fully
+// configured switch recorded by cmd/collect.
 var replayFixtures = []struct {
-	name, path, host     string
-	setsWidth, converted bool
+	name, path, host string
 }{
-	{"idf02", fixturePath, "idf02", false, true},
-	{"core0", "../../fixtures/aoss_core0/session.transcript", "core0", true, false},
+	{"core0", fixturePath, "core0"},
 }
 
 // chunkings are the ways a replay can deliver recorded output. A session
@@ -55,12 +50,6 @@ func TestFixtureOpen(t *testing.T) {
 			cl, err := NewFromFixture(fx.path, transcript.AsRecorded)
 			if err != nil {
 				t.Fatalf("NewFromFixture: %v", err)
-			}
-			if cl.opts.setWidth != fx.setsWidth {
-				t.Fatalf("setWidth = %v, want %v", cl.opts.setWidth, fx.setsWidth)
-			}
-			if cl.opts.earlyReturn != fx.converted {
-				t.Fatalf("earlyReturn = %v; only a recording converted from scrapligo has one", cl.opts.earlyReturn)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -170,8 +159,8 @@ func TestFixtureMatchesCapture(t *testing.T) {
 	}
 }
 
-// norm drops blank lines and trailing space, which scrapligo and bowden
-// trim differently.
+// norm drops blank lines and trailing space, which the captured files
+// and a replay may trim differently.
 func norm(s string) string {
 	var lines []string
 	for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {

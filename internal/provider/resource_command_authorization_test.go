@@ -25,8 +25,7 @@ func switchCommandAuth(f *fakeSwitch) []string {
 }
 
 func TestCommandAuthorizationLifecycle(t *testing.T) {
-	f := fixtureSwitch(t)
-	f.shows["show running-config"] = strings.TrimRight(f.shows["show running-config"], "\n") + "\n" + core0Readonly
+	f := authBase(t, core0Readonly)
 	emulate(f)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_command_authorization")
@@ -80,10 +79,8 @@ func TestCommandAuthorizationLifecycle(t *testing.T) {
 }
 
 func TestCommandAuthorizationRefusesProviderLocalUser(t *testing.T) {
-	f := fixtureSwitch(t)
 	// The test provider logs in as "u"; make it a local user.
-	f.shows["show running-config"] = strings.TrimRight(f.shows["show running-config"], "\n") + "\n" + core0Readonly +
-		"aaa authentication local-user \"U\" group \"readonly\"\n"
+	f := authBase(t, core0Readonly+"aaa authentication local-user \"U\" group \"readonly\"\n")
 	emulate(f)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_command_authorization")
@@ -102,7 +99,7 @@ func TestCommandAuthorizationRefusesProviderLocalUser(t *testing.T) {
 }
 
 func TestCommandAuthorizationReadBackCatchesIgnoredCommand(t *testing.T) {
-	f := fixtureSwitch(t)
+	f := core0Without(t, "aaa authorization commands")
 	emulate(f, "aaa authorization commands local")
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_command_authorization")

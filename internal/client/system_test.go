@@ -10,17 +10,13 @@ func TestParseRunningConfigSystemSettings(t *testing.T) {
 	if want := (SystemSettings{AllowUnsupportedTransceivers: true}); core0 != want {
 		t.Fatalf("core0 = %+v, want %+v", core0, want)
 	}
-	idf02, err := readIdf02RunningConfig(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ParseRunningConfigSystemSettings(idf02)
+	got, err := ParseRunningConfigSystemSettings(bareRunningConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defaults := SystemSettings{DHCPConfigFileUpdate: true, DHCPImageFileUpdate: true, ActivateSoftwareUpdate: true, ActivateProvision: true}
 	if got != defaults {
-		t.Fatalf("idf02 = %+v, want defaults %+v", got, defaults)
+		t.Fatalf("bare config = %+v, want defaults %+v", got, defaults)
 	}
 	// Indented lines belong to blocks, not the system.
 	got, err = ParseRunningConfigSystemSettings("interface 1\n   allow-unsupported-transceiver\n   exit\n")

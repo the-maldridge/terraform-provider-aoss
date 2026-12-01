@@ -14,7 +14,7 @@ Manages the switch hostname.
 
 ```terraform
 resource "aoss_hostname" "this" {
-  hostname = "idf02"
+  hostname = "core0"
 }
 ```
 

@@ -28,8 +28,14 @@ func switchSnooping(t *testing.T, f *fakeSwitch) client.DHCPSnooping {
 	return s
 }
 
+// snoopingOff is core0 with DHCP snooping off and nothing trusted.
+func snoopingOff(t *testing.T) *fakeSwitch {
+	t.Helper()
+	return core0Without(t, "dhcp-snooping", "   dhcp-snooping trust")
+}
+
 func TestDHCPSnoopingLifecycle(t *testing.T) {
-	f := fixtureSwitch(t)
+	f := snoopingOff(t)
 	emulate(f)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_dhcp_snooping")
@@ -49,11 +55,11 @@ func TestDHCPSnoopingLifecycle(t *testing.T) {
 		t.Fatalf("trusted_ports in state = %v", got)
 	}
 
-	// Update: move to VLAN 30 only, trust port 24 as well.
-	upd := ts.object(typ, snoopingPlan(ts, true, []int64{30}, []string{"trk1", "24"}))
+	// Update: move to VLAN 30 only, trust port 22 as well.
+	upd := ts.object(typ, snoopingPlan(ts, true, []int64{30}, []string{"trk1", "22"}))
 	resp = ts.apply("aoss_dhcp_snooping", resp.NewState, upd)
 	failOnDiags(t, "update", resp.Diagnostics)
-	want = "interface 24\ndhcp-snooping trust\nexit\ndhcp-snooping vlan 30\nno dhcp-snooping vlan 10 15"
+	want = "interface 22\ndhcp-snooping trust\nexit\ndhcp-snooping vlan 30\nno dhcp-snooping vlan 10 15"
 	if f.config[len(f.config)-1] != want {
 		t.Fatalf("update sent %q, want %q", f.config[len(f.config)-1], want)
 	}
@@ -61,7 +67,7 @@ func TestDHCPSnoopingLifecycle(t *testing.T) {
 	// Destroy disables snooping first, then removes VLANs and trust.
 	resp = ts.apply("aoss_dhcp_snooping", resp.NewState, ts.null(typ))
 	failOnDiags(t, "delete", resp.Diagnostics)
-	want = "no dhcp-snooping\nno dhcp-snooping vlan 30\ninterface 24\nno dhcp-snooping trust\nexit\ninterface Trk1\nno dhcp-snooping trust\nexit"
+	want = "no dhcp-snooping\nno dhcp-snooping vlan 30\ninterface 22\nno dhcp-snooping trust\nexit\ninterface Trk1\nno dhcp-snooping trust\nexit"
 	if f.config[len(f.config)-1] != want {
 		t.Fatalf("delete sent %q, want %q", f.config[len(f.config)-1], want)
 	}
@@ -71,7 +77,7 @@ func TestDHCPSnoopingLifecycle(t *testing.T) {
 }
 
 func TestDHCPSnoopingReadBackCatchesIgnoredCommand(t *testing.T) {
-	f := fixtureSwitch(t)
+	f := snoopingOff(t)
 	emulate(f, "dhcp-snooping")
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_dhcp_snooping")

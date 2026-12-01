@@ -25,7 +25,7 @@ type fakeSwitch struct {
 
 	shows   map[string]string
 	showErr error
-	// prompt is what a probe sees; "" means "idf02#".
+	// prompt is what a probe sees; "" means "core0#".
 	prompt string
 	// configErr, if set, fails the next SendConfig and is then cleared.
 	configErr error
@@ -138,7 +138,7 @@ func (c *fakeConn) Prompt(context.Context) (string, error) {
 		return "", err
 	}
 	if f.prompt == "" {
-		return "idf02#", nil
+		return "core0#", nil
 	}
 	return f.prompt, nil
 }
@@ -329,11 +329,11 @@ func TestSessionCachePerProviderInstance(t *testing.T) {
 // the switch was logged into once and each show command ran once.
 func TestRefreshFetchesRunningConfigOnce(t *testing.T) {
 	ctx := context.Background()
-	runningConfig, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
+	runningConfig, err := os.ReadFile("../../fixtures/aoss_core0/running_config.cfg")
 	if err != nil {
 		t.Fatal(err)
 	}
-	interfaces, err := os.ReadFile("../../fixtures/aoss/shows/show_interfaces.txt")
+	interfaces, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_interfaces.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestRefreshFetchesRunningConfigOnce(t *testing.T) {
 	// one running-config fetch and the interface refresh reuses the open
 	// session (after a probe) for "show interfaces".
 	refresh := []struct{ typ, id string }{
-		{"aoss_hostname", "idf02"},
+		{"aoss_hostname", "core0"},
 		{"aoss_vlan", "30"},
 		{"aoss_management_vlan", "30"},
 		{"aoss_interface", "24"},
@@ -525,8 +525,8 @@ func TestSessionFailureAfterProbeNotRetried(t *testing.T) {
 func TestSessionReconnectsWhenProbeFails(t *testing.T) {
 	tests := map[string]func(f *fakeSwitch){
 		"dead connection":   func(f *fakeSwitch) { f.conns[0].dead = true },
-		"left in vlan mode": func(f *fakeSwitch) { f.prompt = "idf02(vlan-10)#" },
-		"left in config":    func(f *fakeSwitch) { f.prompt = "idf02(config)#" },
+		"left in vlan mode": func(f *fakeSwitch) { f.prompt = "core0(vlan-10)#" },
+		"left in config":    func(f *fakeSwitch) { f.prompt = "core0(config)#" },
 		"unexpected prompt": func(f *fakeSwitch) { f.prompt = "Press any key to continue" },
 	}
 	for name, breakIt := range tests {
@@ -603,7 +603,7 @@ func change(t *testing.T, cfg *Config, line string) error {
 }
 
 func TestSaveConfigAfterChange(t *testing.T) {
-	f := &fakeSwitch{shows: map[string]string{"show running-config": "hostname \"idf02\"\n"}}
+	f := &fakeSwitch{shows: map[string]string{"show running-config": "hostname \"core0\"\n"}}
 	cfg := newFakeConfig(f)
 	cfg.SaveConfig = true
 	// Reads leave nothing to save.

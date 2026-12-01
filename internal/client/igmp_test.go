@@ -1,7 +1,6 @@
 package client
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -48,12 +47,8 @@ func TestParseRunningConfigIGMPCore0(t *testing.T) {
 	}
 }
 
-func TestParseRunningConfigIGMPIdf02Fixture(t *testing.T) {
-	data, err := readIdf02RunningConfig(t)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ParseRunningConfigIGMP(data)
+func TestParseRunningConfigIGMPAbsent(t *testing.T) {
+	got, err := ParseRunningConfigIGMP(bareRunningConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,10 +89,4 @@ func TestBuildIGMPConfig(t *testing.T) {
 			}
 		})
 	}
-}
-
-func readIdf02RunningConfig(t *testing.T) (string, error) {
-	t.Helper()
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
-	return string(data), err
 }

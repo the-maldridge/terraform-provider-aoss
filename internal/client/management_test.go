@@ -1,7 +1,6 @@
 package client
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -35,18 +34,6 @@ func TestParseRunningConfigManagementServices(t *testing.T) {
 				t.Fatalf("got %+v, want %+v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestParseRunningConfigManagementServicesFixture(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := ParseRunningConfigManagementServices(string(data))
-	want := ManagementServices{Telnet: false, WebPlaintext: false, WebSSL: true, TFTPServer: true}
-	if got != want {
-		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }
 

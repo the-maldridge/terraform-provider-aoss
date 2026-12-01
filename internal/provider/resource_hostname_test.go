@@ -12,7 +12,7 @@ func TestValidateHostname(t *testing.T) {
 		errMsg  string
 	}{
 		"simple": {
-			value:   "idf02",
+			value:   "core0",
 			wantErr: false,
 		},
 		"with dot": {
@@ -46,17 +46,17 @@ func TestValidateHostname(t *testing.T) {
 			errMsg:  "63 characters or fewer",
 		},
 		"leading hyphen": {
-			value:   "-idf02",
+			value:   "-core0",
 			wantErr: true,
 			errMsg:  "start and end with an alphanumeric",
 		},
 		"leading dot": {
-			value:   ".idf02",
+			value:   ".core0",
 			wantErr: true,
 			errMsg:  "start and end with an alphanumeric",
 		},
 		"trailing hyphen": {
-			value:   "idf02-",
+			value:   "core0-",
 			wantErr: true,
 			errMsg:  "start and end with an alphanumeric",
 		},

@@ -12,9 +12,11 @@ Value sys_name (.*)
 # printed as space-separated hex pairs), so the columns are matched
 # positionally with fixed-width slices after the pipe; parse.go trims the
 # trailing spaces out of each captured field (a blank field becomes "").
-# The header and separator lines do not contain the pipe in the right
-# place and are ignored. One record per line.
+# SysName is the last column and may contain spaces ("Cisco 2811"), so
+# it runs to the end of the line. The header and separator lines do not
+# contain the pipe in the right place and are ignored. One record per
+# line.
 
 
 Start
-  ^  (?P<local_port>\d+)\s+\|\s+(?P<chassis_id>.{19})(?P<port_id>.{19})(?P<port_descr>.{10})(?P<sys_name>\S+)\s*$ -> Record
+  ^  (?P<local_port>\d+)\s+\|\s+(?P<chassis_id>.{19})(?P<port_id>.{19})(?P<port_descr>.{10})(?P<sys_name>\S.*?)\s*$ -> Record

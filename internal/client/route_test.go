@@ -38,7 +38,7 @@ func TestParseRunningConfigRoutes(t *testing.T) {
 }
 
 func TestParseRunningConfigRoutesFixture(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/running_config.cfg")
 	if err != nil {
 		t.Fatal(err)
 	}

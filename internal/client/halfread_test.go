@@ -63,7 +63,7 @@ func TestParsersRejectHalfReadLines(t *testing.T) {
 // TestParsersAcceptRealConfigs makes sure the checks do not fire on the
 // captured lab running config.
 func TestParsersAcceptRealConfigs(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/running_config.cfg")
 	if err != nil {
 		t.Fatal(err)
 	}

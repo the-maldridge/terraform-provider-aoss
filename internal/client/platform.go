@@ -13,18 +13,17 @@ import (
 
 // Modes of an AOS-S session.
 const (
-	// ModePrivileged is privileged exec ("idf02#"), where a login lands.
+	// ModePrivileged is privileged exec ("core0#"), where a login lands.
 	ModePrivileged = "privileged_exec"
 	// ModeConfig is configuration mode and every context under it:
-	// "idf02(config)#", "idf02(vlan-1)#", "idf02(eth-1)#".
+	// "core0(config)#", "core0(vlan-1)#", "core0(eth-1)#".
 	ModeConfig = "configuration"
 )
 
-// Prompts, verified against both fixtures. A hostname cannot contain
+// Prompts, verified against core0's capture. A hostname cannot contain
 // "(" or ")", so the privileged prompt leaves them out of its character
-// class and cannot match a configuration prompt. (hp_aoss.yaml allowed
-// them and relied on excluding "(config", which let "idf02(vlan-1)#"
-// match both modes.) Both end in "#": "core0>" is operator level, which
+// class and cannot match a configuration prompt such as
+// "core0(vlan-1)#". Both end in "#": "core0>" is operator level, which
 // "exit" from privileged exec drops to (seen in core0's capture). The
 // provider cannot work there, so it is no mode, and a session that ends
 // up there fails instead of passing for privileged exec.
@@ -60,29 +59,13 @@ func TerminalWidthCommand() string {
 	return fmt.Sprintf("terminal width %d", TerminalWidth)
 }
 
-// openOptions are the parts of the login a recording may predate.
-type openOptions struct {
-	// earlyReturn sends a return before reading anything, as libscrapli
-	// did. Recordings converted from scrapligo traces start with it; a
-	// live session must not, because if the legend is already shown the
-	// return dismisses it, and the second return OnOpen sends would leave
-	// an extra prompt behind.
-	earlyReturn bool
-	// setWidth sends TerminalWidthCommand. Recordings made before
-	// cmd/collect sent it do not contain it.
-	setWidth bool
-	// exitOnClose closes with "exit" instead of logging out, as
-	// recordings made before the logout was known do.
-	exitOnClose bool
-}
-
 // platform describes AOS-S as cmd/collect recorded it on an HPE
 // 2530-24G-PoEP running YA.16.11.0026.
 //
 // AOS-S draws its CLI on a 24-line scroll region with cursor
 // addressing, so output goes through term.VTLines: stripping the escapes
 // would glue the echo and the next prompt together.
-func platform(o openOptions) *bowden.Platform {
+func platform() *bowden.Platform {
 	return &bowden.Platform{
 		Name: "hp_aoss",
 		Modes: []bowden.Mode{
@@ -95,20 +78,15 @@ func platform(o openOptions) *bowden.Platform {
 		},
 		Failures:   failures,
 		Normalizer: term.VTLines,
-		OnOpen:     func(ctx context.Context, s *bowden.Session) error { return onOpen(ctx, s, o) },
-		OnClose:    func(ctx context.Context, s *bowden.Session) error { return onClose(ctx, s, o) },
+		OnOpen:     onOpen,
+		OnClose:    onClose,
 	}
 }
 
 // onOpen gets past the login legend to the first prompt, then turns off
 // the pager and line wrapping.
-func onOpen(ctx context.Context, s *bowden.Session, o openOptions) error {
+func onOpen(ctx context.Context, s *bowden.Session) error {
 	ch := s.Channel()
-	if o.earlyReturn {
-		if err := ch.Write(ctx, []byte("\n")); err != nil {
-			return err
-		}
-	}
 	// The legend follows a password login. Should a switch skip it, its
 	// first prompt arrives instead; a probe then reads a fresh one, so the
 	// session knows its mode either way.
@@ -130,10 +108,8 @@ func onOpen(ctx context.Context, s *bowden.Session, o openOptions) error {
 	if _, err := s.Send(ctx, ModePrivileged, "no page"); err != nil {
 		return err
 	}
-	if o.setWidth {
-		if _, err := s.Send(ctx, ModePrivileged, TerminalWidthCommand()); err != nil {
-			return fmt.Errorf("setting terminal width: %w", err)
-		}
+	if _, err := s.Send(ctx, ModePrivileged, TerminalWidthCommand()); err != nil {
+		return fmt.Errorf("setting terminal width: %w", err)
 	}
 	return nil
 }
@@ -164,21 +140,14 @@ var (
 // answered once.
 //
 // "exit" is no logout: from privileged exec it drops to operator level
-// ("core0>"). Recordings made before this close with it, and replay it.
+// ("core0>").
 //
 // The connection is closed after logoutWait whatever happened, so a
 // failed logout never fails Close.
-func onClose(ctx context.Context, s *bowden.Session, o openOptions) error {
+func onClose(ctx context.Context, s *bowden.Session) error {
 	ctx, cancel := context.WithTimeout(ctx, logoutWait)
 	defer cancel()
 	ch := s.Channel()
-	if o.exitOnClose {
-		if err := ch.Write(ctx, []byte("exit\n")); err != nil {
-			return err
-		}
-		_, _ = ch.WaitClosed(ctx)
-		return nil
-	}
 	if s.Mode() != ModePrivileged {
 		// Best effort: logout is only known to work from privileged exec.
 		_ = s.Enter(ctx, ModePrivileged)

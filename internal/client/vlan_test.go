@@ -9,7 +9,7 @@ import (
 )
 
 func TestParseRunningConfigVLANs(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/running_config.cfg")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -17,84 +17,17 @@ func TestParseRunningConfigVLANs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseRunningConfigVLANs: %v", err)
 	}
+	trunks := []string{"Trk1", "Trk2"}
 	want := map[int]VLANConfig{
-		1: {
-			ID:       1,
-			Name:     "DEFAULT_VLAN",
-			Tagged:   []string{},
-			Untagged: portRefs(24, 28),
-			DHCP:     true,
-		},
-		10: {
-			ID:       10,
-			Name:     "LAN",
-			Tagged:   portRefs(24, 28),
-			Untagged: portRefs(1, 23),
-			DHCP:     false,
-		},
-		15: {
-			ID:       15,
-			Name:     "TRUST",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		20: {
-			ID:       20,
-			Name:     "WAN",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		25: {
-			ID:       25,
-			Name:     "MEDIA",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		30: {
-			ID:       30,
-			Name:     "MGMT",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     true,
-		},
-		500: {
-			ID:       500,
-			Name:     "VLAN500",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		501: {
-			ID:       501,
-			Name:     "VLAN501",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		502: {
-			ID:       502,
-			Name:     "VLAN502",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		503: {
-			ID:       503,
-			Name:     "VLAN503",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
-		504: {
-			ID:       504,
-			Name:     "VLAN504",
-			Tagged:   portRefs(24, 28),
-			Untagged: []string{},
-			DHCP:     false,
-		},
+		// "no untagged 19-22" then "untagged 1-18,27-28,Trk1-Trk2".
+		1:   {ID: 1, Name: "DEFAULT_VLAN", Tagged: []string{}, Untagged: append(portRefs(1, 18), "27", "28", "Trk1", "Trk2")},
+		10:  {ID: 10, Name: "LAN", Tagged: trunks, Untagged: []string{}},
+		15:  {ID: 15, Name: "Trusted", Tagged: trunks, Untagged: []string{}},
+		20:  {ID: 20, Name: "WAN", Tagged: trunks, Untagged: []string{}},
+		25:  {ID: 25, Name: "Media", Tagged: trunks, Untagged: []string{"19"}},
+		30:  {ID: 30, Name: "Management", Tagged: trunks, Untagged: []string{"21", "22"}, DHCP: true},
+		101: {ID: 101, Name: "Peering", Tagged: trunks, Untagged: []string{}},
+		112: {ID: 112, Name: "Stargate", Tagged: trunks, Untagged: []string{"20"}},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("parsed %d vlans, want %d: %v", len(got), len(want), vlanIDs(got))

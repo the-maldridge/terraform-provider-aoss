@@ -16,23 +16,23 @@ func TestManagementServicesCreateManagesOnlySetAttributes(t *testing.T) {
 	emulate(f)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_management_services")
-	// Only tftp_server is set; the fixture has telnet and plaintext web
-	// off and SSL on, which must be read, not changed.
+	// Only tftp_server is set; core0 has telnet off and both kinds of
+	// web management on, which must be read, not changed.
 	planned := ts.object(typ, map[string]tftypes.Value{
 		"id":                       tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
 		"telnet_server":            tfUnknownBool,
 		"web_management_plaintext": tfUnknownBool,
 		"web_management_ssl":       tfUnknownBool,
-		"tftp_server":              tfBool(false),
+		"tftp_server":              tfBool(true),
 	})
 	resp := ts.apply("aoss_management_services", nil, planned)
 	failOnDiags(t, "create", resp.Diagnostics)
-	if len(f.config) != 1 || f.config[0] != "no tftp server" {
-		t.Fatalf("config sent %q, want only \"no tftp server\"", f.config)
+	if len(f.config) != 1 || f.config[0] != "tftp server" {
+		t.Fatalf("config sent %q, want only \"tftp server\"", f.config)
 	}
 	st := ts.attrs(typ, resp.NewState)
 	for attr, want := range map[string]bool{
-		"telnet_server": false, "web_management_plaintext": false, "web_management_ssl": true, "tftp_server": false,
+		"telnet_server": false, "web_management_plaintext": true, "web_management_ssl": true, "tftp_server": true,
 	} {
 		if got := asBool(t, st[attr]); got != want {
 			t.Errorf("%s = %v, want %v", attr, got, want)
@@ -55,13 +55,13 @@ func TestManagementServicesEnable(t *testing.T) {
 	planned := ts.object(typ, map[string]tftypes.Value{
 		"id":                       tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
 		"telnet_server":            tfBool(true),
-		"web_management_plaintext": tfBool(true),
+		"web_management_plaintext": tfBool(false),
 		"web_management_ssl":       tfBool(false),
 		"tftp_server":              tfUnknownBool,
 	})
 	resp := ts.apply("aoss_management_services", nil, planned)
 	failOnDiags(t, "create", resp.Diagnostics)
-	want := "telnet-server\nweb-management plaintext\nno web-management ssl"
+	want := "telnet-server\nno web-management\nno web-management ssl"
 	if len(f.config) != 1 || f.config[0] != want {
 		t.Fatalf("config sent %q, want %q", f.config, want)
 	}
@@ -70,18 +70,18 @@ func TestManagementServicesEnable(t *testing.T) {
 func TestManagementServicesReadBackCatchesIgnoredCommand(t *testing.T) {
 	f := fixtureSwitch(t)
 	// The switch accepts the command without error but does not act on it.
-	emulate(f, "web-management plaintext")
+	emulate(f, "telnet-server")
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_management_services")
 	planned := ts.object(typ, map[string]tftypes.Value{
 		"id":                       tftypes.NewValue(tftypes.String, tftypes.UnknownValue),
-		"telnet_server":            tfUnknownBool,
-		"web_management_plaintext": tfBool(true),
+		"telnet_server":            tfBool(true),
+		"web_management_plaintext": tfUnknownBool,
 		"web_management_ssl":       tfUnknownBool,
 		"tftp_server":              tfUnknownBool,
 	})
 	resp := ts.apply("aoss_management_services", nil, planned)
-	if !hasError(resp.Diagnostics, "web_management_plaintext is false on the switch") {
+	if !hasError(resp.Diagnostics, "telnet_server is false on the switch") {
 		t.Fatalf("diagnostics = %v, want a read-back mismatch error", resp.Diagnostics)
 	}
 }
@@ -90,7 +90,8 @@ func TestManagementServicesImportReadsSwitch(t *testing.T) {
 	f := fixtureSwitch(t)
 	ts := newTestServer(t, f)
 	st := ts.read("aoss_management_services", map[string]tftypes.Value{"id": tfString(managementServicesID)})
-	if asBool(t, st["telnet_server"]) || !asBool(t, st["tftp_server"]) || !asBool(t, st["web_management_ssl"]) {
+	if asBool(t, st["telnet_server"]) || asBool(t, st["tftp_server"]) ||
+		!asBool(t, st["web_management_plaintext"]) || !asBool(t, st["web_management_ssl"]) {
 		t.Fatalf("read = %v", st)
 	}
 }

@@ -62,12 +62,19 @@ func authGroupPlan(name string, id tftypes.Value, rules []ruleSpec) map[string]t
 
 var unknownID = tftypes.NewValue(tftypes.String, tftypes.UnknownValue)
 
-// authSwitch is the fixture switch plus extra running-config lines,
-// emulating authorization-group commands.
+// authBase is core0 without its authorization groups, local users and
+// enforcement, plus extra running-config lines.
+func authBase(t *testing.T, extra string) *fakeSwitch {
+	t.Helper()
+	f := core0Without(t, "aaa authorization commands", "aaa authorization group", "aaa authentication local-user")
+	f.shows["show running-config"] = strings.TrimRight(f.shows["show running-config"], "\n") + "\n" + extra
+	return f
+}
+
+// authSwitch is authBase emulating authorization-group commands.
 func authSwitch(t *testing.T, extra string, ignore ...string) *fakeSwitch {
 	t.Helper()
-	f := fixtureSwitch(t)
-	f.shows["show running-config"] = strings.TrimRight(f.shows["show running-config"], "\n") + "\n" + extra
+	f := authBase(t, extra)
 	emulateAAA(f, ignore...)
 	return f
 }

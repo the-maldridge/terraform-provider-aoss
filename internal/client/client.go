@@ -63,7 +63,6 @@ type Config struct {
 // Client is an open (or openable) session to a switch.
 type Client struct {
 	dial  func(context.Context) (transport.Conn, error)
-	opts  openOptions
 	cfg   Config
 	conn  transport.Conn
 	rec   *transcript.Recorder
@@ -105,7 +104,7 @@ func New(cfg Config) (*Client, error) {
 	default:
 		return nil, fmt.Errorf("aoss: unknown transport %q (expected %q or %q)", cfg.Transport, TransportSSH, TransportExec)
 	}
-	return &Client{dial: d.Dial, opts: openOptions{setWidth: true}, cfg: cfg, label: cfg.Host}, nil
+	return &Client{dial: d.Dial, cfg: cfg, label: cfg.Host}, nil
 }
 
 // NewFromFixture builds a client that replays the transcript at path
@@ -113,10 +112,6 @@ func New(cfg Config) (*Client, error) {
 // are delivered: tests run all three, so a session must not depend on
 // how output happens to split. Done reports whether the replay was used
 // up.
-//
-// Whether Open sends a return before reading, and the terminal width
-// command, follows what the recording contains, so older recordings
-// replay unchanged.
 func NewFromFixture(path string, chunking transcript.Chunking) (*Client, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -131,43 +126,12 @@ func NewFromFixture(path string, chunking transcript.Chunking) (*Client, error) 
 }
 
 func newReplay(tr *transcript.Transcript, chunking transcript.Chunking, label string) *Client {
-	o := openOptions{earlyReturn: startsWithReturn(tr)}
-	var written strings.Builder
-	for _, e := range tr.Events {
-		if e.Kind != transcript.Write {
-			continue
-		}
-		// Converted recordings write the line ending separately; recorded
-		// and hand-written ones write it with the command.
-		if strings.TrimRight(string(e.Data), "\r\n") == TerminalWidthCommand() {
-			o.setWidth = true
-		}
-		written.Write(e.Data)
-	}
-	o.exitOnClose = strings.HasSuffix(written.String(), "exit\n")
 	rp := transcript.NewReplayer(tr, transcript.ReplayOptions{Chunking: chunking})
 	return &Client{
 		dial:  func(context.Context) (transport.Conn, error) { return rp, nil },
-		opts:  o,
 		rp:    rp,
 		label: label,
 	}
-}
-
-// startsWithReturn reports whether the recording's first event, notes
-// aside, is a return written before anything was read: libscrapli's
-// habit, kept in recordings converted from its traces.
-func startsWithReturn(tr *transcript.Transcript) bool {
-	for _, e := range tr.Events {
-		switch e.Kind {
-		case transcript.Note:
-			continue
-		case transcript.Write:
-			return string(e.Data) == "\n"
-		}
-		return false
-	}
-	return false
 }
 
 // Open connects, logs in and gets the session to a privileged exec
@@ -187,7 +151,7 @@ func (cl *Client) Open(ctx context.Context) error {
 		conn = cl.rec
 	}
 	cl.conn = conn
-	s, err := bowden.Open(ctx, conn, platform(cl.opts), bowden.Options{})
+	s, err := bowden.Open(ctx, conn, platform(), bowden.Options{})
 	if err != nil {
 		return fmt.Errorf("aoss: opening session to %s: %w", cl.label, err)
 	}
@@ -298,9 +262,8 @@ func (cl *Client) Prompt(ctx context.Context) (string, error) {
 // ("vlan 10") stays in configuration mode, whose prompt covers every
 // context.
 //
-// Returning to privileged exec is best effort, as it was with scrapligo:
-// the change has been applied by then and must not be reported as
-// failed. A session left elsewhere fails the provider's probe and is
+// Returning to privileged exec is best effort: the change has been
+// applied by then and must not be reported as failed. A session left elsewhere fails the provider's probe and is
 // replaced.
 func (cl *Client) SendConfig(ctx context.Context, input string) error {
 	if cl.s == nil {
@@ -332,12 +295,13 @@ func (cl *Client) SendConfig(ctx context.Context, input string) error {
 // NeedsVLANDeleteConfirm); it is then answered once, if it is asked, and
 // the command is done at the next prompt either way.
 //
-// The answer is "Y" and a return, as scrapligo sent it: should the
-// switch take the key alone, the return only redraws the prompt.
+// The answer is "Y" and a return. AOS-S's (y/n) questions take a single
+// key and ignore a bare return (seen at logout on core0), so the return
+// is harmless.
 //
-// When confirm is set, a rejection in the output is not an error, as it
-// was not with scrapligo: the caller re-reads the running config and
-// that decides whether the VLAN is gone. Returning to privileged exec is
+// When confirm is set, a rejection in the output is not an error: the
+// caller re-reads the running config and that decides whether the VLAN
+// is gone. Returning to privileged exec is
 // best effort, as in SendConfig.
 func (cl *Client) RemoveVLAN(ctx context.Context, id int, confirm bool) error {
 	if cl.s == nil {

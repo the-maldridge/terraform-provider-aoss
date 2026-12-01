@@ -29,8 +29,15 @@ func switchSystem(t *testing.T, f *fakeSwitch) client.SystemSettings {
 	return s
 }
 
-func TestSystemSettingsHardenIdf02(t *testing.T) {
-	f := fixtureSwitch(t)
+// systemDefaults is core0 with every system setting at its default.
+func systemDefaults(t *testing.T) *fakeSwitch {
+	t.Helper()
+	return core0Without(t, "allow-unsupported-transceiver", "no dhcp config-file-update",
+		"no dhcp image-file-update", "activate software-update", "activate provision")
+}
+
+func TestSystemSettingsHardenDefaults(t *testing.T) {
+	f := systemDefaults(t)
 	emulate(f)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_system_settings")
@@ -106,7 +113,7 @@ func TestSystemSettingsRefusesDisallowTransceivers(t *testing.T) {
 }
 
 func TestSystemSettingsReadBackCatchesIgnoredCommand(t *testing.T) {
-	f := fixtureSwitch(t)
+	f := systemDefaults(t)
 	emulate(f, "activate provision disable")
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_system_settings")

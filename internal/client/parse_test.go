@@ -9,7 +9,7 @@ import (
 )
 
 func TestParseVersion(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/show_version.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/show_version.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -29,7 +29,7 @@ func TestParseVersion(t *testing.T) {
 }
 
 func TestParseSystem(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_system.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_system.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -38,15 +38,15 @@ func TestParseSystem(t *testing.T) {
 		t.Fatalf("ParseSystem: %v", err)
 	}
 	want := System{
-		SystemName:       "idf02",
+		SystemName:       "core0",
 		SoftwareRevision: "YA.16.11.0026",
-		BaseMAC:          "883a30-1a2020",
+		BaseMAC:          "e0071b-9715a0",
 		RomVersion:       "YA.15.20",
-		Serial:           "CN01FP47X1",
-		Uptime:           "19 hours",
+		Serial:           "CN68FP41RN",
+		Uptime:           "4 days",
 		MemTotal:         "67,108,864",
-		MemFree:          "37,836,892",
-		CPUUtil:          "12",
+		MemFree:          "37,297,916",
+		CPUUtil:          "47",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseSystem() = %+v, want %+v", got, want)
@@ -54,7 +54,7 @@ func TestParseSystem(t *testing.T) {
 }
 
 func TestParseTime(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_time.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_time.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -63,10 +63,10 @@ func TestParseTime(t *testing.T) {
 		t.Fatalf("ParseTime: %v", err)
 	}
 	want := Time{
-		DayOfWeek: "Wed",
-		Month:     "Sep",
-		Day:       "2",
-		Time:      "22:29:02",
+		DayOfWeek: "Tue",
+		Month:     "Dec",
+		Day:       "1",
+		Time:      "04:57:17",
 		Year:      "2026",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -75,7 +75,7 @@ func TestParseTime(t *testing.T) {
 }
 
 func TestParseArp(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_arp.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_arp.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -83,8 +83,10 @@ func TestParseArp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseArp: %v", err)
 	}
+	// Both neighbors are reached through trunks.
 	want := []ArpEntry{
-		{IP: "172.16.34.1", MAC: "f41e57-36fd7c", Type: "dynamic", Port: "24"},
+		{IP: "172.16.34.1", MAC: "f41e57-36fd7c", Type: "dynamic", Port: "Trk1"},
+		{IP: "172.16.34.3", MAC: "002590-f492a0", Type: "dynamic", Port: "Trk2"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseArp() = %+v, want %+v", got, want)
@@ -92,7 +94,7 @@ func TestParseArp(t *testing.T) {
 }
 
 func TestParseIPRoute(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_ip_route.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_ip_route.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -144,7 +146,7 @@ func TestParseIPRoute(t *testing.T) {
 			name: "management connected",
 			want: IPRoute{
 				Destination: "172.16.34.0/24",
-				Gateway:     "MGMT",
+				Gateway:     "Management",
 				VLAN:        "30",
 				Type:        "connected",
 				SubType:     "",
@@ -166,7 +168,7 @@ func TestParseIPRoute(t *testing.T) {
 }
 
 func TestParseVLAN(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_vlan.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_vlan.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -177,15 +179,12 @@ func TestParseVLAN(t *testing.T) {
 	names := map[string]string{
 		"1":   "DEFAULT_VLAN",
 		"10":  "LAN",
-		"15":  "TRUST",
+		"15":  "Trusted",
 		"20":  "WAN",
-		"25":  "MEDIA",
-		"30":  "MGMT",
-		"500": "VLAN500",
-		"501": "VLAN501",
-		"502": "VLAN502",
-		"503": "VLAN503",
-		"504": "VLAN504",
+		"25":  "Media",
+		"30":  "Management",
+		"101": "Peering",
+		"112": "Stargate",
 	}
 	if len(got) != len(names) {
 		t.Fatalf("ParseVLAN() returned %d rows, want %d: %+v", len(got), len(names), got)
@@ -205,7 +204,7 @@ func TestParseVLAN(t *testing.T) {
 }
 
 func TestParseInterfaces(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_interfaces.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_interfaces.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -213,20 +212,30 @@ func TestParseInterfaces(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseInterfaces: %v", err)
 	}
+	// Ports with traffic, and the trunk members (23-24 in Trk2, 25-26 in
+	// Trk1); every other port is idle.
+	busy := map[int]InterfaceCounters{
+		14: {TotalBytes: "1,818,425,265", TotalFrames: "1,733,382", ErrorsRx: "17"},
+		19: {TotalBytes: "52,309,797", TotalFrames: "157,116"},
+		21: {TotalBytes: "29,848,830", TotalFrames: "416,938"},
+		22: {TotalBytes: "35,012,002", TotalFrames: "462,691"},
+		23: {Trunk: "Trk2", TotalBytes: "1,775,928,690", TotalFrames: "3,864,406"},
+		24: {Trunk: "Trk2", TotalBytes: "1,192,919,035", TotalFrames: "2,986,159"},
+		25: {Trunk: "Trk1", TotalBytes: "3,179,554,008", TotalFrames: "6,021,754"},
+		26: {Trunk: "Trk1", TotalBytes: "1,042,059,377", TotalFrames: "2,955,756"},
+	}
 	want := make([]InterfaceCounters, 0, 28)
 	for port := 1; port <= 28; port++ {
-		ic := InterfaceCounters{
-			Port:        strconv.Itoa(port),
-			TotalBytes:  "0",
-			TotalFrames: "0",
-			ErrorsRx:    "0",
-			DropsTx:     "0",
-			FlowCtrl:    "off",
+		ic := InterfaceCounters{TotalBytes: "0", TotalFrames: "0", ErrorsRx: "0"}
+		if b, ok := busy[port]; ok {
+			ic = b
+			if ic.ErrorsRx == "" {
+				ic.ErrorsRx = "0"
+			}
 		}
-		if port == 24 {
-			ic.TotalBytes = "81,140,314"
-			ic.TotalFrames = "827,733"
-		}
+		ic.Port = strconv.Itoa(port)
+		ic.DropsTx = "0"
+		ic.FlowCtrl = "off"
 		want = append(want, ic)
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -260,7 +269,7 @@ func TestParseInterfacesTrunkMembers(t *testing.T) {
 }
 
 func TestParseInterfaceDetail(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_interface_detail.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_interface_detail.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -283,9 +292,9 @@ func TestParseInterfaceDetail(t *testing.T) {
 	want := InterfaceDetail{
 		Port:                "1",
 		Name:                "",
-		MACAddress:          "883a30-1a203f",
+		MACAddress:          "e0071b-9715bf",
 		LinkStatus:          "Down",
-		PortEnabled:         "Yes",
+		PortEnabled:         "No",
 		BytesRx:             zero["bytes_rx"],
 		BytesTx:             zero["bytes_tx"],
 		UnicastRx:           zero["unicast_rx"],
@@ -320,7 +329,7 @@ func TestParseInterfaceDetail(t *testing.T) {
 }
 
 func TestParseLLDPNeighbors(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_lldp_remote.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_lldp_remote.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -328,16 +337,31 @@ func TestParseLLDPNeighbors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseLLDPNeighbors: %v", err)
 	}
+	// Port 22's system name has a space in it.
 	want := []LLDPNeighbor{
-		{LocalPort: "24", ChassisID: "38 32 7a 16 fe 18", PortID: "ether1", PortDescr: "br0/et...", SysName: "optimux1"},
-		{LocalPort: "24", ChassisID: "edge0", PortID: "br0/sfp-sfpplus3", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "edge0", PortID: "mgmt0", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "edge0", PortID: "lan0", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "edge0", PortID: "wan0", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "edge0", PortID: "trust0", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "edge0", PortID: "media0", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "optimux1", PortID: "br0/ether1", PortDescr: "", SysName: "MikroTik"},
-		{LocalPort: "24", ChassisID: "optimux1", PortID: "mgmt0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "22", ChassisID: "cme00.nonroutab...", PortID: "FastEthernet0/0", PortDescr: "", SysName: "Cisco 2811"},
+		{LocalPort: "25", ChassisID: "f4 1e 57 36 fd 7c", PortID: "sfp-sfpplus12", PortDescr: "br0/bo...", SysName: "edge0"},
+		{LocalPort: "25", ChassisID: "edge0", PortID: "br0/bond0/sfp-s...", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "sfp-sfpplus11", PortDescr: "br0/bo...", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "matrix-edge", PortID: "br0/sfp1", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "matrix-edge", PortID: "peer0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "mgmt0", PortDescr: "mgmt0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "gate0", PortDescr: "gate0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "lan0", PortDescr: "lan0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "peer0", PortDescr: "peer0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "wan0", PortDescr: "wan0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "trust0", PortDescr: "trust0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "f4 1e 57 36 fd 7c", PortID: "media0", PortDescr: "media0", SysName: "edge0"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "br0/bond0/sfp-s...", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "mgmt0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "gate0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "lan0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "peer0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "wan0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "trust0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "media0", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "br0/sfp-sfpplus4", PortDescr: "", SysName: "MikroTik"},
+		{LocalPort: "26", ChassisID: "edge0", PortID: "peer_internal", PortDescr: "", SysName: "MikroTik"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseLLDPNeighbors() = %+v, want %+v", got, want)
@@ -345,7 +369,7 @@ func TestParseLLDPNeighbors(t *testing.T) {
 }
 
 func TestParseLLDPInfo(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/shows/show_lldp_local.txt")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_lldp_local.txt")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -354,13 +378,13 @@ func TestParseLLDPInfo(t *testing.T) {
 		t.Fatalf("ParseLLDPInfo: %v", err)
 	}
 	want := LLDPInfo{
-		ChassisID:           "88 3a 30 1a 20 20",
-		SystemName:          "idf02",
+		ChassisID:           "e0 07 1b 97 15 a0",
+		SystemName:          "core0",
 		SystemDescription:   "HP J9773A 2530-24G-PoEP Switch, revision YA.16.11.00...",
 		SystemCapsSupported: "bridge",
 		SystemCapsEnabled:   "bridge",
 		MgmtType:            "ipv4",
-		MgmtAddress:         "172.16.34.76",
+		MgmtAddress:         "172.16.34.2",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseLLDPInfo() = %+v, want %+v", got, want)
@@ -368,7 +392,7 @@ func TestParseLLDPInfo(t *testing.T) {
 }
 
 func TestParseRunningConfig(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
+	data, err := os.ReadFile("../../fixtures/aoss_core0/running_config.cfg")
 	if err != nil {
 		t.Fatalf("reading fixture: %v", err)
 	}
@@ -378,8 +402,9 @@ func TestParseRunningConfig(t *testing.T) {
 	}
 	want := RunningConfig{
 		Release:        "YA.16.11.0026",
-		Hostname:       "idf02",
+		Hostname:       "core0",
 		ManagementVLAN: "30",
+		PrimaryVLAN:    "10",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseRunningConfig() = %+v, want %+v", got, want)

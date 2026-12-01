@@ -50,10 +50,9 @@ func collectShows(o CollectOptions) [][2]string {
 // goes wrong names the section. A failed section is recorded and the
 // next one runs, unless the session itself has failed.
 //
-// The extra prompt probes are where scrapligo's mode changes probed
-// first. They are kept so the recordings converted from scrapligo
-// traces replay through this same sequence; each also checks the
-// session is where it should be.
+// Each section probes the prompt where it starts and ends, to check the
+// session is where it should be; modes probes each mode twice. The
+// probes are part of the recording, so removing one means re-capturing.
 //
 // The switch is left as found: objects are only visited, and the
 // running config is saved at the end.

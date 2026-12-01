@@ -1,7 +1,6 @@
 package client
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -62,12 +61,8 @@ func TestParseRunningConfigDHCPSnoopingRangesAndMultipleLines(t *testing.T) {
 	}
 }
 
-func TestParseRunningConfigDHCPSnoopingFixture(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := ParseRunningConfigDHCPSnooping(string(data))
+func TestParseRunningConfigDHCPSnoopingAbsent(t *testing.T) {
+	got, err := ParseRunningConfigDHCPSnooping(bareRunningConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -128,8 +128,8 @@ type session struct {
 }
 
 // probe reports whether an idle session can be reused: it must answer
-// with a privileged exec prompt ("idf02#"). A configuration-mode prompt
-// ("idf02(config)#", "idf02(vlan-10)#") means an earlier operation left it
+// with a privileged exec prompt ("core0#"). A configuration-mode prompt
+// ("core0(config)#", "core0(vlan-10)#") means an earlier operation left it
 // mid-change, so it is not reused. Hostnames cannot contain "(".
 func probe(ctx context.Context, cl switchClient) error {
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)

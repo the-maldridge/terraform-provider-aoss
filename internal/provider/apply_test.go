@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -11,11 +12,41 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
-// fixtureSwitch returns a fake switch serving the lab fixture's running
-// config and interface summary.
+// fixtureSwitch returns a fake switch serving core0's running config and
+// interface summary.
 func fixtureSwitch(t *testing.T) *fakeSwitch {
 	t.Helper()
-	return fakeSwitchFromFile(t, "../../fixtures/aoss/running_config.cfg")
+	return fakeSwitchFromFile(t, "../../fixtures/aoss_core0/running_config.cfg")
+}
+
+// core0Without is fixtureSwitch with every running-config line that
+// starts with one of prefixes removed (indentation included), so a test
+// can start with a feature core0 has configured turned off. Each prefix
+// must match a line, so a re-captured fixture cannot quietly change what
+// a test starts from.
+func core0Without(t *testing.T, prefixes ...string) *fakeSwitch {
+	t.Helper()
+	f := fixtureSwitch(t)
+	used := make(map[string]bool)
+	var kept []string
+	for _, line := range strings.SplitAfter(f.shows["show running-config"], "\n") {
+		drop := false
+		for _, p := range prefixes {
+			if strings.HasPrefix(line, p) {
+				drop, used[p] = true, true
+			}
+		}
+		if !drop {
+			kept = append(kept, line)
+		}
+	}
+	for _, p := range prefixes {
+		if !used[p] {
+			t.Fatalf("core0 fixture has no line starting %q; update the test", p)
+		}
+	}
+	f.shows["show running-config"] = strings.Join(kept, "")
+	return f
 }
 
 // fakeSwitchFromFile returns a fake switch serving runningConfigPath as
@@ -26,7 +57,7 @@ func fakeSwitchFromFile(t *testing.T, runningConfigPath string) *fakeSwitch {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ifaces, err := os.ReadFile("../../fixtures/aoss/shows/show_interfaces.txt")
+	ifaces, err := os.ReadFile("../../fixtures/aoss_core0/shows/show_interfaces.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,12 +302,17 @@ func TestVLANCreateDefaultVLANDiffsAgainstSwitch(t *testing.T) {
 	f := fixtureSwitch(t)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_vlan")
-	// The fixture's VLAN 1 is untagged 24-28 with DHCP. Planning 24-27
-	// must only drop 28; without reading the current state the provider
-	// would resend the whole VLAN and never remove 28.
+	// core0's VLAN 1 is untagged 1-18, 27-28 and both trunks, with no IP
+	// address. Planning it without 28 must only drop 28; without reading
+	// the current state the provider would resend the whole VLAN and
+	// never remove 28.
+	untagged := []string{"27", "Trk1", "Trk2"}
+	for p := 1; p <= 18; p++ {
+		untagged = append(untagged, strconv.Itoa(p))
+	}
 	planned := ts.object(typ, map[string]tftypes.Value{
 		"id": tftypes.NewValue(tftypes.String, tftypes.UnknownValue), "vlan_id": tfInt(1), "name": tfString("DEFAULT_VLAN"),
-		"tagged": tfStringSet(), "untagged": tfStringSet("24", "25", "26", "27"), "dhcp": tfBool(true),
+		"tagged": tfStringSet(), "untagged": tfStringSet(untagged...), "dhcp": tfBool(false),
 	})
 	resp := ts.apply("aoss_vlan", nil, planned)
 	failOnDiags(t, "create vlan 1", resp.Diagnostics)

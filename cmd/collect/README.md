@@ -70,6 +70,7 @@ fixtures for missing features can come from the separate blank-box run.
 export AOSS_HOST=10.0.0.10
 export AOSS_USERNAME=admin
 export AOSS_PASSWORD=secret
+export AOSS_OUT=/tmp/aoss_capture   # required; outside the repository
 
 # optional
 export AOSS_PORT=22
@@ -77,7 +78,6 @@ export AOSS_INTERFACE=1        # interface to visit (default 1, always present)
 export AOSS_VLAN=1             # VLAN to visit (default 1, always present)
 export AOSS_TRANSPORT=ssh      # "ssh" (default) or "exec", see below
 export AOSS_KNOWN_HOSTS=...    # default ~/.ssh/known_hosts
-export AOSS_OUT=/tmp/aoss_capture
 
 go run ./cmd/collect
 ```

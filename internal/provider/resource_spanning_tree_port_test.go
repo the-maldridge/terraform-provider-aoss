@@ -8,11 +8,11 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 )
 
-// trunkSwitch is the fixture switch with trunk Trk1 on ports 25-26.
+// trunkSwitch is core0 (trunks Trk1 on 25-26 and Trk2 on 23-24) with
+// every port and trunk at the default spanning-tree priority.
 func trunkSwitch(t *testing.T) *fakeSwitch {
 	t.Helper()
-	f := fixtureSwitch(t)
-	f.shows["show running-config"] = strings.TrimRight(f.shows["show running-config"], "\n") + "\ntrunk 25-26 trk1 lacp\n"
+	f := core0Without(t, "spanning-tree Trk")
 	emulate(f)
 	return f
 }

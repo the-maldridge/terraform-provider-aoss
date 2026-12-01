@@ -27,8 +27,14 @@ func switchIGMP(t *testing.T, f *fakeSwitch) client.IGMP {
 	return s
 }
 
+// igmpOff is core0 with IGMP off everywhere.
+func igmpOff(t *testing.T) *fakeSwitch {
+	t.Helper()
+	return core0Without(t, "igmp filter-unknown-mcast", "   ip igmp")
+}
+
 func TestIGMPLifecycle(t *testing.T) {
-	f := fixtureSwitch(t)
+	f := igmpOff(t)
 	emulate(f)
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_igmp")
@@ -85,7 +91,7 @@ func TestIGMPRefusesMissingVLAN(t *testing.T) {
 }
 
 func TestIGMPReadBackCatchesIgnoredCommand(t *testing.T) {
-	f := fixtureSwitch(t)
+	f := igmpOff(t)
 	emulate(f, "igmp filter-unknown-mcast")
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_igmp")

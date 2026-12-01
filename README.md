@@ -15,15 +15,9 @@ driving the CLI seemed like the better approach, and would let me use
 this provider as a proving ground before writing more complex
 providers that use this same kind of "drive the CLI" workflow.
 
-This provider would not have been possible without
-[scrapligo](https://github.com/scrapli/scrapligo) which was the part
-that I have been chewing on how to write for a few years, and was very
-relieved to find someone else has already written.  Early versions of
-this provider were built on it, and it showed what this layer needs
-to do.  The provider now drives the switch with bowden, a pure Go
-library in the same spirit, so it builds as a single static binary
-with no C dependencies.  If scrapli is useful to you, please support
-the scrapli team.
+The provider drives the switch with bowden, a pure Go library for
+driving device CLIs, so it builds as a single static binary with no C
+dependencies.
 
 > [!NOTE]
 >
@@ -153,7 +147,7 @@ Sets the switch hostname (`hostname <name>` in configuration mode).
 
 ```hcl
 resource "aoss_hostname" "this" {
-  hostname = "idf02"
+  hostname = "core0"
 }
 ```
 

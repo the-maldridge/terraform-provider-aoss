@@ -1,7 +1,6 @@
 package client
 
 import (
-	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,7 +8,7 @@ import (
 
 func TestParseRunningConfigInterfaces(t *testing.T) {
 	input := `
-hostname "idf02"
+hostname "core0"
 interface 24
    name "OPTIMUX-TIE"
    exit
@@ -52,23 +51,6 @@ interface 3
 	want := map[int]InterfaceConfig{
 		2: {Port: 2, Name: "b"},
 		3: {Port: 3, Name: "c", Shutdown: true},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("ParseRunningConfigInterfaces() = %v, want %v", got, want)
-	}
-}
-
-func TestParseRunningConfigInterfacesFixture(t *testing.T) {
-	data, err := os.ReadFile("../../fixtures/aoss/running_config.cfg")
-	if err != nil {
-		t.Fatalf("reading fixture: %v", err)
-	}
-	got, err := ParseRunningConfigInterfaces(string(data))
-	if err != nil {
-		t.Fatalf("ParseRunningConfigInterfaces: %v", err)
-	}
-	want := map[int]InterfaceConfig{
-		24: {Port: 24, Name: "OPTIMUX-TIE"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("ParseRunningConfigInterfaces() = %v, want %v", got, want)

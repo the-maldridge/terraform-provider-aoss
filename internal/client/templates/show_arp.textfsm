@@ -7,8 +7,9 @@ Value port (.*)
 #
 # Each data line looks like:
 #   "  172.16.34.1      f41e57-36fd7c     dynamic 24"
-# One record per line.
+#   "  172.16.34.1      f41e57-36fd7c     dynamic Trk1"
+# One record per line. The port is a port number or a trunk.
 
 
 Start
-  ^\s+(?P<ip>\d+\.\d+\.\d+\.\d+)\s+(?P<mac>[\w-]+)\s+(?P<type>[\w-]+)\s+(?P<port>\d+)\s*$ -> Record
+  ^\s+(?P<ip>\d+\.\d+\.\d+\.\d+)\s+(?P<mac>[\w-]+)\s+(?P<type>[\w-]+)\s+(?P<port>\d+|Trk\d+)\s*$ -> Record

@@ -9,6 +9,9 @@
 //
 //	AOSS_HOST, AOSS_USERNAME, AOSS_PASSWORD
 //
+// and writes to AOSS_OUT, which must be set: write outside the
+// repository, review the capture, then copy it into fixtures/.
+//
 // Optional:
 //
 //	AOSS_PORT         SSH port (default 22)
@@ -17,7 +20,6 @@
 //	AOSS_KNOWN_HOSTS  known_hosts file (default ~/.ssh/known_hosts)
 //	AOSS_INTERFACE    interface to visit (default 1)
 //	AOSS_VLAN         VLAN to visit (default 1)
-//	AOSS_OUT          output directory (default fixtures/aoss)
 //
 // The switch is left as it was found: the collection only enters and
 // leaves existing objects, and saves the running config at the end. See
@@ -55,7 +57,8 @@ func main() {
 		Transport:  envOr("AOSS_TRANSPORT", client.TransportSSH),
 		KnownHosts: os.Getenv("AOSS_KNOWN_HOSTS"),
 	}
-	for name, v := range map[string]string{"AOSS_HOST": cfg.Host, "AOSS_USERNAME": cfg.Username, "AOSS_PASSWORD": cfg.Password} {
+	out := os.Getenv("AOSS_OUT")
+	for name, v := range map[string]string{"AOSS_HOST": cfg.Host, "AOSS_USERNAME": cfg.Username, "AOSS_PASSWORD": cfg.Password, "AOSS_OUT": out} {
 		if v == "" {
 			fatal("missing environment", fmt.Errorf("%s must be set", name))
 		}
@@ -68,7 +71,6 @@ func main() {
 		cfg.Port = n
 	}
 	opts := client.CollectOptions{Interface: envOr("AOSS_INTERFACE", "1"), VLAN: envOr("AOSS_VLAN", "1")}
-	out := envOr("AOSS_OUT", "fixtures/aoss")
 	if err := os.MkdirAll(filepath.Join(out, "shows"), 0o755); err != nil {
 		fatal("creating output directory", err)
 	}
