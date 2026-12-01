@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -45,32 +46,17 @@ type switchClient interface {
 	Close(ctx context.Context) error
 }
 
-// liveClient adapts *client.Client to switchClient.
-type liveClient struct{ *client.Client }
-
-func (c liveClient) SendConfig(ctx context.Context, input string) error {
-	_, err := c.Client.SendConfig(ctx, input)
-	return err
-}
-
-func (c liveClient) Prompt(ctx context.Context) (string, error) {
-	res, err := c.Client.GetPrompt(ctx)
-	if err != nil {
-		return "", err
-	}
-	if res == nil {
-		return "", fmt.Errorf("aoss: empty prompt result")
-	}
-	return res.Result(), nil
-}
-
 // dialSwitch builds and opens a session to the switch in cfg. The context
 // covers only the login; the session outlives it.
+//
+// The switch's host key is checked against ~/.ssh/known_hosts, or the
+// file AOSS_KNOWN_HOSTS names.
 func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
-	cl, err := client.New(client.ClientConfig{
-		Host:     cfg.Host,
-		Username: cfg.Username,
-		Password: cfg.Password,
+	cl, err := client.New(client.Config{
+		Host:       cfg.Host,
+		Username:   cfg.Username,
+		Password:   cfg.Password,
+		KnownHosts: os.Getenv("AOSS_KNOWN_HOSTS"),
 	})
 	if err != nil {
 		return nil, err
@@ -79,7 +65,7 @@ func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
 		_ = cl.Close(ctx)
 		return nil, err
 	}
-	return liveClient{cl}, nil
+	return cl, nil
 }
 
 // switchState is the per-provider-instance switch state: the show cache

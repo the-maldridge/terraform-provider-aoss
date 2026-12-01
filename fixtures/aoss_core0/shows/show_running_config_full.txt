@@ -1,15 +1,15 @@
+
 Running configuration:
 
 ; J9773A Configuration Editor; Created on release #YA.16.11.0026
 ; Ver #14:41.44.00.04.19.02.13.98.82.34.61.18.28.f3.84.9c.63.ff.37.27:05
 hostname "core0"
 dhcp-snooping
-dhcp-snooping vlan 10 15 25 30
+dhcp-snooping vlan 10 15 25 30 
 trunk 25-26 trk1 lacp
 trunk 23-24 trk2 lacp
 igmp filter-unknown-mcast
 no telnet-server
-no web-management
 web-management ssl
 ip route 0.0.0.0 0.0.0.0 172.16.34.1
 interface 1
@@ -154,6 +154,7 @@ vlan 112
    exit
 primary-vlan 10
 management-vlan 30
+spanning-tree
 spanning-tree Trk1 priority 4
 spanning-tree Trk2 priority 4
 allow-unsupported-transceiver
@@ -166,3 +167,4 @@ device-profile name "default-ap-profile"
 activate software-update disable
 activate provision disable
 password manager
+

@@ -3,24 +3,19 @@ collector run summary
 status: ok
 
 files captured:
-  fixtures/aoss_core0/errors.log
-  fixtures/aoss_core0/prompts.log
-  fixtures/aoss_core0/raw_session.bin
-  fixtures/aoss_core0/running_config.cfg
-  fixtures/aoss_core0/scrapli.log
-  fixtures/aoss_core0/session.log
-  fixtures/aoss_core0/show_version.txt
-  fixtures/aoss_core0/shows/show_arp.txt
-  fixtures/aoss_core0/shows/show_interface_detail.txt
-  fixtures/aoss_core0/shows/show_interfaces.txt
-  fixtures/aoss_core0/shows/show_ip_route.txt
-  fixtures/aoss_core0/shows/show_lldp_local.txt
-  fixtures/aoss_core0/shows/show_lldp_remote.txt
-  fixtures/aoss_core0/shows/show_running_config_full.txt
-  fixtures/aoss_core0/shows/show_system.txt
-  fixtures/aoss_core0/shows/show_time.txt
-  fixtures/aoss_core0/shows/show_vlan.txt
-  fixtures/aoss_core0/shows/show_vlan_detail.txt
-
-note: prompts.log holds the raw prompt strings; session.log
-holds the full transcript including mode transitions.
+  session.transcript
+  errors.log
+  prompts.log
+  running_config.cfg
+  show_version.txt
+  shows/show_arp.txt
+  shows/show_interface_detail.txt
+  shows/show_interfaces.txt
+  shows/show_ip_route.txt
+  shows/show_lldp_local.txt
+  shows/show_lldp_remote.txt
+  shows/show_running_config_full.txt
+  shows/show_system.txt
+  shows/show_time.txt
+  shows/show_vlan.txt
+  shows/show_vlan_detail.txt

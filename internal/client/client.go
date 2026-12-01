@@ -1,307 +1,362 @@
-// Package client wraps scrapligo around the AOS-S platform definition.
+// Package client drives the CLI of switches running HP AOS-S through a
+// bowden session.
 //
-// It exists so the provider (and the fixture collector) have one place to
-// open, drive, and close sessions against switches running HP AOS-S, and
-// so the captured fixtures can be replayed through a test transport in
-// unit tests without touching a real switch.
+// It is the one place the provider and the fixture collector open,
+// drive and close sessions, and it replays recorded sessions
+// (transcripts) in tests without a switch.
 package client
 
 import (
-	"bytes"
 	"context"
-	_ "embed"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
-	"time"
 
-	scraplicli "github.com/scrapli/scrapligo/v2/cli"
-	scraplioptions "github.com/scrapli/scrapligo/v2/options"
+	"github.com/the-maldridge/bowden"
+	"github.com/the-maldridge/bowden/channel"
+	"github.com/the-maldridge/bowden/transcript"
+	"github.com/the-maldridge/bowden/transport"
+	bexec "github.com/the-maldridge/bowden/transport/exec"
+	bssh "github.com/the-maldridge/bowden/transport/ssh"
 )
 
-// definitionContent holds the AOS-S platform definition embedded in this
-// package so the provider works from any working directory (a repo-relative
-// path would break once the binary is installed and run from elsewhere).
-//
-//go:embed hp_aoss.yaml
-var definitionContent []byte
+// Transports Config.Transport accepts.
+const (
+	// TransportSSH is the built-in SSH client (the default). It
+	// authenticates at the protocol layer and checks the switch's host
+	// key against Config.KnownHosts.
+	TransportSSH = "ssh"
+	// TransportExec runs the system ssh binary, so it uses the caller's
+	// ~/.ssh/config, keys and known_hosts. A program that uses it with a
+	// password must call exec.AskpassMain first thing in main.
+	TransportExec = "exec"
+)
 
-// DefinitionPlatform is the platform name assigned to the embedded
-// definition.
-const DefinitionPlatform = "hp_aoss"
-
-// DefinitionContent returns the embedded AOS-S platform definition YAML.
-// The collector uses this to drive a live switch with exactly the same
-// definition the provider replays against fixtures.
-func DefinitionContent() []byte {
-	return definitionContent
+// Config holds everything needed to open a session to a switch.
+type Config struct {
+	// Host is the switch address.
+	Host string
+	// Port defaults to 22 when zero.
+	Port int
+	// Username and Password log in.
+	Username string
+	Password string
+	// Transport is TransportSSH (the default) or TransportExec.
+	Transport string
+	// KnownHosts is the known_hosts file the SSH transport checks the
+	// host key against. Empty means ~/.ssh/known_hosts. The exec
+	// transport uses ssh's own setting unless this is set.
+	KnownHosts string
+	// Record, when set, receives a transcript of the session: every byte
+	// in both directions, the password excepted (it never enters the
+	// session: SSH authenticates before the shell starts).
+	Record io.Writer
+	// RecordHeader is written at the top of the transcript.
+	RecordHeader []transcript.Field
 }
 
-// ErrBadTransport is returned when an unknown transport is requested.
-func errBadTransport(name string) error {
-	return fmt.Errorf("aoss: unknown transport %q (expected %q or %q)", name, TransportSSH2, TransportBin)
-}
-
-// Client is an open (or openable) session to an AOS-S switch.
+// Client is an open (or openable) session to a switch.
 type Client struct {
-	c *scraplicli.Cli
-	// setWidth makes Open set the terminal width. A fixture client sets
-	// it only when its recording contains the command, so recordings
-	// made before cmd/collect sent it still replay.
-	setWidth bool
+	dial  func(context.Context) (transport.Conn, error)
+	opts  openOptions
+	cfg   Config
+	conn  transport.Conn
+	rec   *transcript.Recorder
+	rp    *transcript.Replayer
+	s     *bowden.Session
+	label string
 }
-
-// TerminalWidthCommand returns the command Open sends to set the
-// terminal width. cmd/collect sends the same command so its recordings
-// match what the provider does.
-func TerminalWidthCommand() string {
-	return fmt.Sprintf("terminal width %d", TerminalWidth)
-}
-
-// TerminalWidth is the width Open sets on live sessions, the switch's
-// maximum. AOS-S ignores the width requested with the SSH pty and wraps
-// output at 80 columns, breaking long running-config lines in two.
-const TerminalWidth = 1920
 
 // New builds an unopened client for a live switch.
-func New(cfg ClientConfig) (*Client, error) {
-	opts, err := cfg.DefaultOptions()
-	if err != nil {
-		return nil, err
+func New(cfg Config) (*Client, error) {
+	if cfg.Port == 0 {
+		cfg.Port = 22
 	}
-	opts, err = cfg.appendTransport(opts)
-	if err != nil {
-		return nil, err
+	var d transport.Dialer
+	switch cfg.Transport {
+	case TransportSSH, "":
+		kh := cfg.KnownHosts
+		if kh == "" {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, fmt.Errorf("aoss: finding known_hosts: %w", err)
+			}
+			kh = filepath.Join(home, ".ssh", "known_hosts")
+		}
+		d = bssh.Config{
+			Addr:       net.JoinHostPort(strings.Trim(cfg.Host, "[]"), strconv.Itoa(cfg.Port)),
+			User:       cfg.Username,
+			Password:   cfg.Password,
+			KnownHosts: kh,
+		}
+	case TransportExec:
+		d = bexec.Config{
+			Host:       cfg.Host,
+			Port:       cfg.Port,
+			User:       cfg.Username,
+			Password:   cfg.Password,
+			KnownHosts: cfg.KnownHosts,
+		}
+	default:
+		return nil, fmt.Errorf("aoss: unknown transport %q (expected %q or %q)", cfg.Transport, TransportSSH, TransportExec)
 	}
-	c, err := scraplicli.NewCli(cfg.Host, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("aoss: building cli client: %w", err)
-	}
-	return &Client{c: c, setWidth: true}, nil
+	return &Client{dial: d.Dial, opts: openOptions{setWidth: true}, cfg: cfg, label: cfg.Host}, nil
 }
 
-// NewFromFixture builds a client that replays the recorded terminal byte
-// stream at fixturePath (a session captured with WithSessionRecorderPath)
-// through scrapligo's test transport instead of connecting to a switch.
-func NewFromFixture(fixturePath string) (*Client, error) {
-	recording, err := os.ReadFile(fixturePath)
+// NewFromFixture builds a client that replays the transcript at path
+// instead of connecting to a switch. Chunking decides how recorded reads
+// are delivered: tests run all three, so a session must not depend on
+// how output happens to split. Done reports whether the replay was used
+// up.
+//
+// Whether Open sends a return before reading, and the terminal width
+// command, follows what the recording contains, so older recordings
+// replay unchanged.
+func NewFromFixture(path string, chunking transcript.Chunking) (*Client, error) {
+	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("aoss: reading fixture: %w", err)
 	}
-	cfg := ClientConfig{
-		Host:     "fixture",
-		Username: "admin",
-		Password: "admin",
-	}
-	opts, err := cfg.DefaultOptions()
+	defer f.Close()
+	tr, err := transcript.Decode(f)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("aoss: reading fixture %s: %w", path, err)
 	}
-	opts = append(opts,
-		scraplioptions.WithTransportTest(),
-		scraplioptions.WithTestTransportF(fixturePath),
-		scraplioptions.WithReadSize(1),
-		scraplioptions.WithOperationTimeout(30*time.Second),
-		scraplioptions.WithBypassInSessionAuth(),
-	)
-	c, err := scraplicli.NewCli(cfg.Host, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("aoss: building fixture-replay client: %w", err)
-	}
-	return &Client{c: c, setWidth: bytes.Contains(recording, []byte(TerminalWidthCommand()))}, nil
+	return newReplay(tr, chunking, path), nil
 }
 
-// Open opens the session and, on a live switch, sets the terminal width
-// so output lines are not wrapped. For a fixture client this replays the
-// recorded stream up to and including the first prompt (the post-login
-// banner and the on-open "no page" instruction are consumed as part of
-// the replay).
-func (cl *Client) Open(ctx context.Context) error {
-	_, err := cl.c.Open(ctx)
-	if err != nil {
-		return fmt.Errorf("aoss: opening session: %w", err)
-	}
-	if cl.setWidth {
-		if _, err := cl.SendInput(ctx, TerminalWidthCommand()); err != nil {
-			_, _ = cl.c.Close(ctx)
-			return fmt.Errorf("aoss: setting terminal width: %w", err)
+func newReplay(tr *transcript.Transcript, chunking transcript.Chunking, label string) *Client {
+	o := openOptions{earlyReturn: startsWithReturn(tr)}
+	var written strings.Builder
+	for _, e := range tr.Events {
+		if e.Kind != transcript.Write {
+			continue
 		}
+		// Converted recordings write the line ending separately; recorded
+		// and hand-written ones write it with the command.
+		if strings.TrimRight(string(e.Data), "\r\n") == TerminalWidthCommand() {
+			o.setWidth = true
+		}
+		written.Write(e.Data)
 	}
+	o.exitOnClose = strings.HasSuffix(written.String(), "exit\n")
+	rp := transcript.NewReplayer(tr, transcript.ReplayOptions{Chunking: chunking})
+	return &Client{
+		dial:  func(context.Context) (transport.Conn, error) { return rp, nil },
+		opts:  o,
+		rp:    rp,
+		label: label,
+	}
+}
+
+// startsWithReturn reports whether the recording's first event, notes
+// aside, is a return written before anything was read: libscrapli's
+// habit, kept in recordings converted from its traces.
+func startsWithReturn(tr *transcript.Transcript) bool {
+	for _, e := range tr.Events {
+		switch e.Kind {
+		case transcript.Note:
+			continue
+		case transcript.Write:
+			return string(e.Data) == "\n"
+		}
+		return false
+	}
+	return false
+}
+
+// Open connects, logs in and gets the session to a privileged exec
+// prompt with paging and line wrapping off.
+func (cl *Client) Open(ctx context.Context) error {
+	conn, err := cl.dial(ctx)
+	if err != nil {
+		return fmt.Errorf("aoss: connecting to %s: %w", cl.label, err)
+	}
+	if cl.cfg.Record != nil {
+		enc, err := transcript.NewEncoder(cl.cfg.Record, cl.cfg.RecordHeader)
+		if err != nil {
+			_ = conn.Close()
+			return fmt.Errorf("aoss: starting the transcript: %w", err)
+		}
+		cl.rec = transcript.NewRecorder(conn, enc)
+		conn = cl.rec
+	}
+	cl.conn = conn
+	s, err := bowden.Open(ctx, conn, platform(cl.opts), bowden.Options{})
+	if err != nil {
+		return fmt.Errorf("aoss: opening session to %s: %w", cl.label, err)
+	}
+	cl.s = s
 	return nil
 }
 
-// Close closes the session.
+// Close logs out and closes the connection.
 func (cl *Client) Close(ctx context.Context) error {
-	_, err := cl.c.Close(ctx)
+	if cl.s == nil {
+		if cl.conn != nil {
+			return cl.conn.Close()
+		}
+		return nil
+	}
+	err := cl.s.Close(ctx)
+	if cl.rec != nil {
+		err = errors.Join(err, cl.rec.Err())
+	}
 	if err != nil {
 		return fmt.Errorf("aoss: closing session: %w", err)
 	}
 	return nil
 }
 
-// EnterMode transitions the session to the named mode using the
-// definition's mode graph.
-func (cl *Client) EnterMode(ctx context.Context, mode string) (*scraplicli.Result, error) {
-	res, err := cl.c.EnterMode(ctx, mode)
+// Done reports whether a replayed session used up its recording: every
+// recorded write was made and all recorded output read. It is nil for a
+// live session.
+func (cl *Client) Done() error {
+	if cl.rp == nil {
+		return nil
+	}
+	return cl.rp.Done()
+}
+
+// Note marks a section in the recording of a session, if it is being
+// recorded.
+func (cl *Client) Note(text string) {
+	if cl.rec != nil {
+		cl.rec.Note(text)
+	}
+}
+
+// Send sends one command in mode and returns its output. A command the
+// switch rejects (see failures) returns its output and a
+// *bowden.RejectedError.
+func (cl *Client) Send(ctx context.Context, mode, input string) (string, error) {
+	if cl.s == nil {
+		return "", errors.New("aoss: session is not open")
+	}
+	r, err := cl.s.Send(ctx, mode, input)
+	out := ""
+	if r != nil {
+		out = r.Output
+	}
 	if err != nil {
-		return nil, fmt.Errorf("aoss: entering mode %q: %w", mode, err)
+		return out, fmt.Errorf("aoss: sending %q: %w", input, err)
 	}
-	return res, nil
+	return out, nil
 }
 
-// GetPrompt returns the current prompt.
-func (cl *Client) GetPrompt(ctx context.Context) (*scraplicli.Result, error) {
-	return cl.c.GetPrompt(ctx)
+// Show runs a show command in privileged exec and returns its output.
+func (cl *Client) Show(ctx context.Context, command string) (string, error) {
+	return cl.Send(ctx, ModePrivileged, command)
 }
 
-// SendInput sends a single input in the current mode and returns the
-// device's response. A device-reported failure indicator (see
-// failure_indicators in the definition) makes the returned Result report
-// Failed() == true; callers should check that before acting.
-//
-// opts are forwarded to the underlying scrapligo client. When operating in a
-// mode other than the definition's default (privileged_exec), callers MUST pass
-// scraplicli.WithRequestedMode, otherwise scrapligo auto-transitions back to
-// the default mode before sending the input and the session desynchronizes.
-func (cl *Client) SendInput(ctx context.Context, input string, opts ...scraplicli.Option) (*scraplicli.Result, error) {
-	res, err := cl.c.SendInput(ctx, input, opts...)
-	if err != nil {
-		return nil, fmt.Errorf("aoss: sending input %q: %w", input, err)
+// Enter moves the session to mode.
+func (cl *Client) Enter(ctx context.Context, mode string) error {
+	if cl.s == nil {
+		return errors.New("aoss: session is not open")
 	}
-	if res.Failed() {
-		return res, fmt.Errorf("aoss: device rejected input %q: %s", input, strings.TrimSpace(res.Result()))
-	}
-	return res, nil
-}
-
-// aossConfigPromptPattern is a non-anchored variant of the configuration
-// mode prompt pattern from the platform definition, for use as a
-// substring ("contains") match against ReadWithCallbacks output windows.
-// The definition's pattern is anchored ^...$ for full-buffer prompt
-// detection and would not match inside a multi-line window.
-const aossConfigPromptPattern = `[\w.\-@/: ]{1,63}\([\w.\-@/:]{1,63}\)[>#$]`
-
-// SendConfig transitions to configuration mode, sends input, and returns
-// to privileged exec. It is the unit of every Terraform resource
-// mutation.
-//
-// input may span multiple lines: each line is sent as its own input and
-// read back to the prompt it elicits. AOS-S processes configuration
-// commands one at a time and prints a new prompt after each, so sending a
-// whole block in a single SendInput strands the read on a prompt that
-// never arrives and the operation hangs until its context expires.
-func (cl *Client) SendConfig(ctx context.Context, input string) (*scraplicli.Result, error) {
-	if _, err := cl.EnterMode(ctx, "configuration"); err != nil {
-		return nil, fmt.Errorf("aoss: entering configuration mode: %w", err)
-	}
-	// Returning to privileged exec is best-effort: the config has already
-	// been accepted, so a failure here must not mask a successful mutation.
-	defer func() {
-		_, _ = cl.EnterMode(ctx, "privileged_exec")
-	}()
-	lines := make([]string, 0, strings.Count(input, "\n")+1)
-	for _, line := range strings.Split(input, "\n") {
-		if strings.TrimSpace(line) != "" {
-			lines = append(lines, line)
-		}
-	}
-	if len(lines) == 0 {
-		return nil, fmt.Errorf("aoss: sending config input: empty input")
-	}
-	var res *scraplicli.Result
-	for _, line := range lines {
-		var err error
-		res, err = cl.SendInput(ctx, line, scraplicli.WithRequestedMode("configuration"))
-		if err != nil {
-			return res, fmt.Errorf("aoss: sending config input %q: %w", line, err)
-		}
-	}
-	return res, nil
-}
-
-// RemoveVLAN deletes a VLAN in configuration mode.
-//
-// "no vlan <id>" is conditionally interactive: when deleting the VLAN
-// would move at least one port to the default VLAN (a port's only
-// untagged home is removed), AOS-S prints
-// "The following ports will be moved to the default VLAN: ..." and waits
-// at a "[y/n]" prompt. A plain SendInput cannot see that prompt, so the
-// read runs to the operation timeout and the VLAN is never removed.
-// confirm reports whether the confirmation may appear (see
-// NeedsVLANDeleteConfirm); when it may, the command is driven with
-// ReadWithCallbacks: one callback answers "Y" the moment "[y/n]"
-// appears (once, and only if it appears, so a device that skips the
-// confirmation is never answered), and a completing callback ends the
-// read the moment the configuration prompt returns - either the
-// confirmation was accepted, or no confirmation was needed at all.
-// When confirm is false, a plain SendInput is used.
-//
-// This cannot use scrapligo's SendPromptedInput: libscrapli
-// 0.0.1-rc.33 (pinned by scrapligo v2.0.0-rc.18) panics with "attempt to
-// use null value" in sendPromptedInput whenever a non-empty prompt
-// pattern is supplied, because it reuses the confirmation read's check
-// arguments (pattern left null) for the trailing prompt read.
-//
-// A device-reported failure indicator in the response (for example a
-// rejected answer in a race) is not surfaced as an error; the caller
-// verifies the running config afterwards and is the authority.
-func (cl *Client) RemoveVLAN(ctx context.Context, id int, confirm bool) error {
-	if _, err := cl.EnterMode(ctx, "configuration"); err != nil {
-		return fmt.Errorf("aoss: entering configuration mode: %w", err)
-	}
-	// Returning to privileged exec is best-effort: the delete has already
-	// been accepted, so a failure here must not mask it.
-	defer func() {
-		_, _ = cl.EnterMode(ctx, "privileged_exec")
-	}()
-	cmd := fmt.Sprintf("no vlan %d", id)
-	if !confirm {
-		_, err := cl.SendInput(ctx, cmd, scraplicli.WithRequestedMode("configuration"))
-		return err
-	}
-	// searchDepth lets each callback rescan the most recent output even
-	// after the other fired: ReadWithCallbacks only advances the search
-	// position past the end of the buffer at the moment a callback runs,
-	// so without depth the completing callback would never see the
-	// configuration prompt when "[y/n]" and the prompt arrive in the
-	// same read chunk.
-	_, err := cl.c.ReadWithCallbacks(ctx, cmd,
-		scraplicli.NewReadCallback("confirm",
-			func(ctx context.Context, c *scraplicli.Cli, _, _ string) error {
-				return c.WriteAndReturn("Y")
-			},
-			scraplicli.WithContainsPattern(`(?i)\[y/n\]`),
-			scraplicli.WithOnce(),
-			scraplicli.WithSearchDepth(512),
-		),
-		scraplicli.NewReadCallback("done",
-			func(ctx context.Context, _ *scraplicli.Cli, _, _ string) error { return nil },
-			scraplicli.WithContainsPattern(aossConfigPromptPattern),
-			scraplicli.WithCompletes(),
-			scraplicli.WithSearchDepth(512),
-		),
-	)
-	if err != nil {
-		return fmt.Errorf("aoss: removing vlan %d: %w", id, err)
+	if err := cl.s.Enter(ctx, mode); err != nil {
+		return fmt.Errorf("aoss: entering %s: %w", mode, err)
 	}
 	return nil
 }
 
-// Show runs a "show" command in privileged exec and returns the raw
-// output.
-func (cl *Client) Show(ctx context.Context, command string) (string, error) {
-	res, err := cl.SendInput(ctx, command)
-	if err != nil {
-		return "", err
+// Prompt sends an empty line and returns the prompt that answers it,
+// without trailing spaces. The provider checks it before reusing an
+// idle session. A line that is not a known prompt is an error.
+func (cl *Client) Prompt(ctx context.Context) (string, error) {
+	if cl.s == nil {
+		return "", errors.New("aoss: session is not open")
 	}
-	return res.Result(), nil
+	cl.s.Channel().Discard()
+	if err := cl.s.Channel().Write(ctx, []byte("\n")); err != nil {
+		return "", fmt.Errorf("aoss: probing: %w", err)
+	}
+	r, err := cl.s.WaitPrompt(ctx)
+	if err != nil {
+		return "", fmt.Errorf("aoss: probing: %w", err)
+	}
+	return r.Prompt, nil
 }
 
-// Write writes raw input to the session without a return; used for
-// pager interrupts and the like.
-func (cl *Client) Write(input string) error {
-	if err := cl.c.Write(input); err != nil {
-		return fmt.Errorf("aoss: write: %w", err)
+// SendConfig sends configuration in configuration mode and returns to
+// privileged exec. It is the unit of every resource change.
+//
+// input may span lines: AOS-S takes configuration one line at a time and
+// prints a prompt after each, so each line is sent on its own, without
+// the indentation running-config uses. A line that enters a context
+// ("vlan 10") stays in configuration mode, whose prompt covers every
+// context.
+//
+// Returning to privileged exec is best effort, as it was with scrapligo:
+// the change has been applied by then and must not be reported as
+// failed. A session left elsewhere fails the provider's probe and is
+// replaced.
+func (cl *Client) SendConfig(ctx context.Context, input string) error {
+	if cl.s == nil {
+		return errors.New("aoss: session is not open")
 	}
+	var lines []string
+	for _, line := range strings.Split(input, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	if len(lines) == 0 {
+		return errors.New("aoss: sending config: empty input")
+	}
+	_, err := cl.s.SendLines(ctx, ModeConfig, lines)
+	if err != nil {
+		return fmt.Errorf("aoss: sending config: %w", err)
+	}
+	_ = cl.s.Enter(ctx, ModePrivileged)
+	return nil
+}
+
+// RemoveVLAN deletes a VLAN and returns to privileged exec.
+//
+// "no vlan <id>" asks for confirmation when deleting the VLAN would move
+// a port to the default VLAN (the VLAN is a port's only untagged home):
+// it prints "The following ports will be moved to the default VLAN: ..."
+// and waits at "[y/n]". confirm says the question may come (see
+// NeedsVLANDeleteConfirm); it is then answered once, if it is asked, and
+// the command is done at the next prompt either way.
+//
+// The answer is "Y" and a return, as scrapligo sent it: should the
+// switch take the key alone, the return only redraws the prompt.
+//
+// When confirm is set, a rejection in the output is not an error, as it
+// was not with scrapligo: the caller re-reads the running config and
+// that decides whether the VLAN is gone. Returning to privileged exec is
+// best effort, as in SendConfig.
+func (cl *Client) RemoveVLAN(ctx context.Context, id int, confirm bool) error {
+	if cl.s == nil {
+		return errors.New("aoss: session is not open")
+	}
+	cmd := fmt.Sprintf("no vlan %d", id)
+	var err error
+	if confirm {
+		_, err = cl.s.Dialog(ctx, ModeConfig, cmd, channel.Step{
+			Name: "confirm",
+			When: channel.Contains(`(?i)\[y/n\]`),
+			Send: "Y\n",
+			Raw:  true,
+			Once: true,
+		})
+		var rej *bowden.RejectedError
+		if errors.As(err, &rej) {
+			err = nil
+		}
+	} else {
+		_, err = cl.s.Send(ctx, ModeConfig, cmd)
+	}
+	if err != nil {
+		return fmt.Errorf("aoss: removing vlan %d: %w", id, err)
+	}
+	_ = cl.s.Enter(ctx, ModePrivileged)
 	return nil
 }

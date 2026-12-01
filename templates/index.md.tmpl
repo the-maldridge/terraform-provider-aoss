@@ -18,6 +18,10 @@ passing provider config in-line, you may also use `AOSS_HOST`,
 `AOSS_USERNAME`, and `AOSS_PASSWORD` which will be picked up from the
 environment.
 
+The switch's SSH host key must already be trusted.  It is checked
+against `~/.ssh/known_hosts`, or the file named by `AOSS_KNOWN_HOSTS`;
+`ssh-keyscan <host> >> ~/.ssh/known_hosts` adds it.
+
 
 ## Example Usage
 

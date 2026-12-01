@@ -18,8 +18,12 @@ providers that use this same kind of "drive the CLI" workflow.
 This provider would not have been possible without
 [scrapligo](https://github.com/scrapli/scrapligo) which was the part
 that I have been chewing on how to write for a few years, and was very
-relieved to find someone else has already written.  If this provider
-is useful to you, please support the scrapli team.
+relieved to find someone else has already written.  Early versions of
+this provider were built on it, and it showed what this layer needs
+to do.  The provider now drives the switch with bowden, a pure Go
+library in the same spirit, so it builds as a single static binary
+with no C dependencies.  If scrapli is useful to you, please support
+the scrapli team.
 
 > [!NOTE]
 >
@@ -32,7 +36,9 @@ is useful to you, please support the scrapli team.
 ## Requirements
 
 - [Terraform](https://developer.hashicorp.com/terraform) >= 1.0
-- Go >= 1.26 (for development)
+- Go >= 1.26 (for development). Until bowden is published, development
+  needs it checked out next to this repository (`../bowden`), which
+  `go.work` points at.
 
 ## Provider configuration
 
@@ -46,6 +52,10 @@ provider "aoss" {
 
 The connection values may also be supplied via the `AOSS_HOST`,
 `AOSS_USERNAME`, and `AOSS_PASSWORD` environment variables.
+
+The switch's SSH host key must already be trusted: it is checked
+against `~/.ssh/known_hosts`, or the file named by `AOSS_KNOWN_HOSTS`.
+`ssh-keyscan <host> >> ~/.ssh/known_hosts` adds it.
 
 `session_idle_timeout` (or `AOSS_SESSION_IDLE_TIMEOUT`) sets how long
 the SSH session stays open between operations so they can share one

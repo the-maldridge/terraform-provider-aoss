@@ -26,11 +26,25 @@ func switchSTPGlobal(t *testing.T, f *fakeSwitch) client.STPGlobal {
 	return s
 }
 
-// core0Switch serves core0's running config: spanning tree off, port
-// priorities set, bridge priority at the default.
-func core0Switch(t *testing.T) *fakeSwitch {
+// core0STPOff serves core0's running config with spanning tree off:
+// port priorities set, bridge priority at the default. core0 had
+// spanning tree on when it was captured, so the "spanning-tree" line is
+// removed, which is how the switch shows it off.
+func core0STPOff(t *testing.T) *fakeSwitch {
 	t.Helper()
 	f := fakeSwitchFromFile(t, "../../fixtures/aoss_core0/running_config.cfg")
+	rc := f.shows["show running-config"]
+	if !strings.Contains(rc, "\nspanning-tree\n") {
+		t.Fatal("core0 fixture no longer has spanning tree on; drop the edit")
+	}
+	f.shows["show running-config"] = strings.Replace(rc, "\nspanning-tree\n", "\n", 1)
+	return f
+}
+
+// core0Switch is core0STPOff applying configuration.
+func core0Switch(t *testing.T) *fakeSwitch {
+	t.Helper()
+	f := core0STPOff(t)
 	emulate(f)
 	return f
 }
@@ -89,7 +103,7 @@ func TestSpanningTreeRefusesOtherMode(t *testing.T) {
 }
 
 func TestSpanningTreeReadBackCatchesIgnoredCommand(t *testing.T) {
-	f := fakeSwitchFromFile(t, "../../fixtures/aoss_core0/running_config.cfg")
+	f := core0STPOff(t)
 	emulate(f, "spanning-tree")
 	ts := newTestServer(t, f)
 	typ := ts.resourceType("aoss_spanning_tree")
@@ -100,9 +114,15 @@ func TestSpanningTreeReadBackCatchesIgnoredCommand(t *testing.T) {
 }
 
 func TestSpanningTreeImportCore0(t *testing.T) {
-	ts := newTestServer(t, core0Switch(t))
+	f := fakeSwitchFromFile(t, "../../fixtures/aoss_core0/running_config.cfg")
+	ts := newTestServer(t, f)
 	st := ts.read("aoss_spanning_tree", map[string]tftypes.Value{"id": tfString(stpID)})
+	if !asBool(t, st["enabled"]) || asInt(t, st["priority"]) != 8 {
+		t.Fatalf("read = %v, want on at priority 8", st)
+	}
+	ts = newTestServer(t, core0STPOff(t))
+	st = ts.read("aoss_spanning_tree", map[string]tftypes.Value{"id": tfString(stpID)})
 	if asBool(t, st["enabled"]) || asInt(t, st["priority"]) != 8 {
-		t.Fatalf("read = %v, want off at priority 8", st)
+		t.Fatalf("read with spanning tree off = %v, want off at priority 8", st)
 	}
 }

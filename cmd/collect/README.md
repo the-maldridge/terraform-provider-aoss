@@ -1,40 +1,33 @@
 # Fixture collector (`cmd/collect`)
 
-Captures everything needed to author and test the AOS-S scrapligo platform
-definition and the TextFSM templates against a live switch:
+Records a session with a live AOS-S switch, for the replay tests and for
+writing parsers and TextFSM templates:
 
-- `session.log` - full transcript of every command sent and its verbatim
-  output (the primary artifact; everything else is a subset of this)
-- `prompts.log` - the raw prompt string observed in each mode
-  (`privileged_exec`, `exec`, `configuration`)
-- `errors.log` - verbatim output of deliberately bad commands, in exec and
-  config mode (used to build `failure_indicators`)
-- `show_version.txt` - firmware/version identity of the switch
-- `running_config.cfg` - full `show running-config`
-- `shows/*.txt` - one file per `show` command (vlan, interfaces, lldp, arp,
-  route, etc.), used to write TextFSM templates
+- `session.transcript` - every byte in both directions, as a bowden
+  transcript. This is what the replay tests run against. Each section
+  of the run is marked with an `N` event. The password never appears:
+  SSH authenticates before the shell starts.
+- `prompts.log` - the prompt seen in each mode
+- `errors.log` - the switch's response to deliberately bad commands, in
+  privileged exec and configuration mode (the source of the platform's
+  failure strings)
+- `show_version.txt` - firmware and version of the switch
+- `running_config.cfg` - `show running-config`
+- `shows/*.txt` - one file per `show` command (vlan, interfaces, lldp,
+  arp, route, ...)
 - `summary.txt` - run status and file listing
 
-The collector sends `no page` in `on_open_instructions` so long output
-(e.g. `show running-config`) streams as a single block instead of
-pausing at `-- MORE --`. A `-- MORE --` stop desynchronizes the session
-and corrupts every subsequent command, so this matters. If an operation
-times out anyway, the collector sends Ctrl-C (the pager's documented quit
-key) before continuing and notes the resync in `session.log`.
-
-It then sends `terminal width 1920`, as the provider does on every
-session: AOS-S ignores the SSH pty width and wraps output at 80 columns,
-which splits long running-config lines in two. Fixture replay
-(`client.NewFromFixture`) sends the same command only when the
-recording contains it, so recordings from before this change still
-replay.
+The run is `client.Collect`, the same code `TestFixtureReplay` replays,
+so a new recording replays without test changes. The session is opened
+exactly as the provider opens it: the login legend is dismissed, then
+`no page` and `terminal width 1920` are sent.
 
 ## Prerequisites
 
 - SSH access to the switch with a user that can enter configuration mode
   and run `write memory`.
-- scrapligo is linked natively (FFI); the collector runs on any platform
-  scrapligo supports (linux, darwin, windows; amd64/arm64).
+- The switch's host key in `~/.ssh/known_hosts` (or `AOSS_KNOWN_HOSTS`):
+  `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts`.
 
 ## Expected starting configuration
 
@@ -68,7 +61,7 @@ Rationale per option:
 
 If the lab switch is already in "something in between" state, that is
 acceptable - just make sure the features above are present, and note the
-gaps in the run's `session.log` by adding a header comment. Empty-state
+gaps when you commit the fixture. Empty-state
 fixtures for missing features can come from the separate blank-box run.
 
 ## Usage
@@ -80,17 +73,18 @@ export AOSS_PASSWORD=secret
 
 # optional
 export AOSS_PORT=22
-export AOSS_INTERFACE=1        # interface to exercise (default 1, always present)
-export AOSS_VLAN=1             # VLAN to exercise (default 1, always present)
-export AOSS_TRANSPORT=bin      # "bin" (default) or "ssh2", see below
-export AOSS_OUT=fixtures/aoss_$(AOSS version)
+export AOSS_INTERFACE=1        # interface to visit (default 1, always present)
+export AOSS_VLAN=1             # VLAN to visit (default 1, always present)
+export AOSS_TRANSPORT=ssh      # "ssh" (default) or "exec", see below
+export AOSS_KNOWN_HOSTS=...    # default ~/.ssh/known_hosts
+export AOSS_OUT=/tmp/aoss_capture
 
 go run ./cmd/collect
 ```
 
-The same environment variables the provider uses (`AOSS_HOST`,
-`AOSS_USERNAME`, `AOSS_PASSWORD`) are required. After the run, keep the
-output directory per AOS-S firmware version:
+Write to a directory outside the repository, review the output, then
+copy it into `fixtures/`. After the run, keep one directory per AOS-S
+firmware version:
 
 ```
 fixtures/
@@ -99,101 +93,29 @@ fixtures/
 ```
 
 Firmware drift in headers, column layout, and default-value display is
-exactly what the definition and templates must absorb, so per-version
+exactly what the platform and templates must absorb, so per-version
 directories are the unit of comparison.
 
 ### Transport
 
-- `bin` (default) - shells out to the local `ssh` client, so it inherits
-  your `~/.ssh/config` and known_hosts, and works with password or key
-  auth exactly like interactive ssh. Use this when `ssh user@host` works
-  by hand.
-- `ssh2` - built-in libssh2 transport. Useful for testing the same path
-  the provider will take in production. libssh2 requires the switch's host
-  key to already be in a known_hosts file for password auth; run
-  `ssh-keyscan -p <port> <host> >> ~/.ssh/known_hosts` (or point
-  `AOSS_KNOWN_HOSTS` at a custom file) before using it.
-
-## Custom platform definition
-
-By default the collector drives the switch with the same embedded AOS-S
-platform definition (`internal/client/hp_aoss.yaml`) the provider uses, so
-a fresh capture replays cleanly against the fixtures. If you have a
-candidate `hp_aoss.yaml` you are iterating on, point the collector at it -
-then the fixtures also validate your definition's prompt patterns and mode
-transitions:
-
-```sh
-export AOSS_DEF_FILE=internal/client/hp_aoss.yaml
-# or a stock platform name:
-export AOSS_DEF_NAME=hp_comware
-go run ./cmd/collect
-```
+- `ssh` (default) - the built-in SSH client, the path the provider
+  takes. It checks the host key against known_hosts and authenticates
+  with the password at the protocol layer.
+- `exec` - runs the local `ssh` binary, so it uses your `~/.ssh/config`
+  (jump hosts, ciphers, keys). The password is passed through
+  `SSH_ASKPASS`: the collector binary answers ssh's prompt itself.
 
 ## Troubleshooting
 
-**`authenticate: operation timeout exceeded`** - with the `bin` transport,
-login is done "in session": the library watches the terminal stream and
-only writes when it sees a username-like prompt (default `user(name):` or
-`login:`) or a password-like prompt (default `password:`), then waits for
-the platform prompt pattern to declare auth complete.
+`session.transcript` is written as the session runs, so after a failure
+its last `R` events show what the switch sent last. If the login itself
+fails, the error says whether it was the connection, the host key or
+authentication. After the password, AOS-S shows a restricted-rights
+legend ending in `Press any key to continue`; the session answers it,
+and a switch that skips it is handled too.
 
-AOS-S login looks like this:
-
-```text
-We'd like to keep you up to date about:
-  * Software feature updates
-  * New product announcements
-  * Special events
-Please register your products now at:  www.hpe.com/networking/register
-
-
-(admin@172.16.34.76) admin@172.16.34.76's password:
-```
-
-...the password is accepted, and **then** a restricted-rights legend
-appears ending in `Press any key to continue`, waiting for a keypress
-before the first prompt. The library has no banner handling: after
-sending the password it keeps reading, the legend matches no pattern, and
-the prompt never appears, so the auth loop hits the operation timeout.
-
-**Where exactly did it stop?** The collector always records:
-
-- `<AOSS_OUT>/raw_session.bin` - the raw terminal stream, login banner
-  included. On an open failure the last 2KB are also printed to stderr -
-  if the password prompt is in there but no prompt follows, the banner is
-  the blocker; if the password prompt itself is missing, the problem is
-  earlier (host key, port, auth method).
-- `<AOSS_OUT>/scrapli.log` - full libscrapli trace (level set via
-  `AOSS_LOG_LEVEL`, default `trace`), including each auth-stage event
-  ("password prompt seen", "username sent", etc.).
-
-Workarounds, in order of preference:
-
-1. **Use the `ssh2` transport** (`export AOSS_TRANSPORT=ssh2`). libssh2
-   authenticates at the SSH protocol layer, so the in-session
-   prompt-matching loop never runs - the banner simply appears after
-   login and the library's normal "send a return before reading the
-   prompt" step dismisses it. The host key must be trusted first:
-   `ssh-keyscan -p $AOSS_PORT $AOSS_HOST >> ~/.ssh/known_hosts`.
-2. **Trick the in-session auth loop with a custom username pattern.**
-   Point `AOSS_USERNAME_PATTERN` at the banner text so the loop treats
-   the banner as the username prompt; sending the username is a keypress,
-   which is exactly what the banner wants:
-   ```sh
-   export AOSS_TRANSPORT=bin
-   export AOSS_USERNAME_PATTERN='press any key to continue'
-   ```
-   Copy the banner wording verbatim (case-insensitive match). Note the
-   whole username string is sent as one write; if the switch consumes
-   only the first key and leaves the rest in the input buffer, one
-   spurious command will appear at the first prompt - harmless, but
-   visible in `session.log`.
-
-**Other causes, if the above does not apply:** host key verification
-failing on `ssh2` (use `ssh-keyscan`), the account being restricted to
-key auth (use `bin`, which reuses your local ssh setup), or a wrong
-`AOSS_PORT`.
+A section that fails is listed in `summary.txt` and the run continues
+with the next, unless the session itself failed.
 
 ## Safety
 
@@ -209,5 +131,5 @@ key auth (use `bin`, which reuses your local ssh setup), or a wrong
 - If `AOSS_VLAN` is overridden to an ID that does not exist, `vlan <N>`
   in config mode may create the VLAN object. The default (1) always exists
   and keeps the run a strict no-op.
-- Each section is isolated: a failing section is logged to `session.log`
-  and the run continues, so partial output is always useful.
+- Each section is isolated: a failing section is listed in
+  `summary.txt` and the run continues, so partial output is useful.
