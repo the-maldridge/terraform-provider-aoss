@@ -2,10 +2,12 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-log/tflog"
@@ -43,6 +45,8 @@ type switchClient interface {
 	// Prompt returns the current prompt; used to check an idle session is
 	// alive and back in privileged exec before reusing it.
 	Prompt(ctx context.Context) (string, error)
+	// Save writes the running config to the startup config.
+	Save(ctx context.Context) error
 	Close(ctx context.Context) error
 }
 
@@ -92,6 +96,9 @@ func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
 //     because part of a change may already have reached the switch.
 type switchState struct {
 	cache map[string]string
+	// unsaved is set when a change is sent, and cleared when it is saved;
+	// see Config.SaveConfig.
+	unsaved bool
 
 	conn      switchClient
 	idleTimer *time.Timer
@@ -203,6 +210,7 @@ func (s *session) invalidate() {
 // SendConfig sends configuration to the switch.
 func (s *session) SendConfig(ctx context.Context, input string) error {
 	s.invalidate()
+	s.st.unsaved = true
 	cl, err := s.conn(ctx)
 	if err != nil {
 		return err
@@ -213,6 +221,7 @@ func (s *session) SendConfig(ctx context.Context, input string) error {
 // RemoveVLAN deletes a VLAN on the switch.
 func (s *session) RemoveVLAN(ctx context.Context, id int, confirm bool) error {
 	s.invalidate()
+	s.st.unsaved = true
 	cl, err := s.conn(ctx)
 	if err != nil {
 		return err
@@ -220,15 +229,46 @@ func (s *session) RemoveVLAN(ctx context.Context, id int, confirm bool) error {
 	return s.fail(cl.RemoveVLAN(ctx, id, confirm))
 }
 
+// save writes the running config to the startup config. A session
+// broken by fn is replaced first: the changes it made are on the switch
+// either way, and saving does not depend on how they went.
+func (s *session) save(ctx context.Context) error {
+	if s.broken {
+		s.st.closeConn()
+		s.cl, s.broken = nil, false
+	}
+	cl, err := s.conn(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.fail(cl.Save(ctx)); err != nil {
+		return err
+	}
+	s.st.unsaved = false
+	tflog.Debug(ctx, "aoss: saved the running config")
+	return nil
+}
+
 // useSwitch runs fn with exclusive access to the switch. It reuses the
 // session kept open by an earlier operation or opens one if fn needs it.
 // Afterwards the session is discarded if any switch command failed, and
 // otherwise kept open until the idle timeout. It returns fn's error.
+//
+// With Config.SaveConfig, the running config is saved after fn when
+// changes are unsaved and no other operation of this provider is waiting
+// for the switch. Terraform never says which operation is its last, so
+// the last of a burst saves: an operation that finds others queued
+// leaves the save to them. An operation that was not itself a change
+// can be the one that saves. Changes still count when fn failed, since
+// part of them may have reached the switch. A failed save is returned
+// with fn's error, and unsaved stays set, so the next operation retries.
 func useSwitch(ctx context.Context, cfg *Config, fn func(*session) error) error {
 	if cfg == nil {
 		return fmt.Errorf("aoss: provider is not configured")
 	}
+	atomic.AddInt32(&cfg.waiting, 1)
 	switchMu.Lock()
+	atomic.AddInt32(&cfg.waiting, -1)
 	defer switchMu.Unlock()
 
 	if cfg.state == nil {
@@ -249,6 +289,11 @@ func useSwitch(ctx context.Context, cfg *Config, fn func(*session) error) error 
 	}
 	s := &session{cfg: cfg, st: st, dial: dial}
 	err := fn(s)
+	if cfg.SaveConfig && st.unsaved && atomic.LoadInt32(&cfg.waiting) == 0 {
+		if serr := s.save(ctx); serr != nil {
+			err = errors.Join(err, fmt.Errorf("aoss: the switch was changed, but saving the running config (write memory) failed: %w", serr))
+		}
+	}
 
 	if s.broken {
 		tflog.Debug(ctx, "aoss: closing switch session after an error")

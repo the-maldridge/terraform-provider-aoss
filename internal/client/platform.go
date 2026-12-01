@@ -157,9 +157,9 @@ var (
 // really ends on the switch and a replay ends where its recording does.
 //
 // "logout" asks to confirm, then, with unsaved changes, whether to save
-// them. The answers are "y" and "n": the provider never saves, so its
-// changes stay out of the startup config until someone runs "write
-// memory". The questions take a single key and ignore a bare return
+// them. The answers are "y" and "n": the provider saves only when its
+// save_config asks it to, with an explicit "write memory", so a logout
+// never saves. The questions take a single key and ignore a bare return
 // (checked on core0), so the keys are sent alone. Each question is
 // answered once.
 //

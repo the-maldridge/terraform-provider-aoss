@@ -62,6 +62,7 @@ func newTestServer(t *testing.T, f *fakeSwitch) *testServer {
 		// Close the session after each operation so tests do not leave
 		// idle timers running.
 		"session_idle_timeout": tftypes.NewValue(tftypes.String, "0s"),
+		"save_config":          tftypes.NewValue(tftypes.Bool, nil),
 	})
 	resp, err := server.ConfigureProvider(ctx, &tfprotov6.ConfigureProviderRequest{Config: cfg})
 	if err != nil {

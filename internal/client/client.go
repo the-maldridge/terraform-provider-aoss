@@ -254,6 +254,12 @@ func (cl *Client) Show(ctx context.Context, command string) (string, error) {
 	return cl.Send(ctx, ModePrivileged, command)
 }
 
+// Save writes the running config to the startup config ("write memory").
+func (cl *Client) Save(ctx context.Context) error {
+	_, err := cl.Send(ctx, ModePrivileged, "write memory")
+	return err
+}
+
 // Enter moves the session to mode.
 func (cl *Client) Enter(ctx context.Context, mode string) error {
 	if cl.s == nil {

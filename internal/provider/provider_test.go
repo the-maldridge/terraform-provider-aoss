@@ -131,6 +131,7 @@ func TestConfigureIdleTimeout(t *testing.T) {
 				"username":             tftypes.NewValue(tftypes.String, "u"),
 				"password":             tftypes.NewValue(tftypes.String, "p"),
 				"session_idle_timeout": tftypes.NewValue(tftypes.String, nil),
+				"save_config":          tftypes.NewValue(tftypes.Bool, nil),
 			}
 			if tc.config != nil {
 				vals["session_idle_timeout"] = tftypes.NewValue(tftypes.String, *tc.config)
@@ -155,3 +156,52 @@ func TestConfigureIdleTimeout(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+func TestConfigureSaveConfig(t *testing.T) {
+	tests := map[string]struct {
+		config  *bool
+		env     string
+		want    bool
+		wantErr string
+	}{
+		"default":          {want: false},
+		"configured":       {config: new(true), want: true},
+		"from env":         {env: "true", want: true},
+		"config beats env": {config: new(false), env: "true", want: false},
+		"invalid env":      {env: "sometimes", wantErr: "AOSS_SAVE_CONFIG must be true or false"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AOSS_SAVE_CONFIG", tc.env)
+			ctx := context.Background()
+			p := &aossProvider{}
+			var sresp provider.SchemaResponse
+			p.Schema(ctx, provider.SchemaRequest{}, &sresp)
+			save := tftypes.NewValue(tftypes.Bool, nil)
+			if tc.config != nil {
+				save = tftypes.NewValue(tftypes.Bool, *tc.config)
+			}
+			raw := tftypes.NewValue(sresp.Schema.Type().TerraformType(ctx), map[string]tftypes.Value{
+				"host":                 tftypes.NewValue(tftypes.String, "h"),
+				"username":             tftypes.NewValue(tftypes.String, "u"),
+				"password":             tftypes.NewValue(tftypes.String, "p"),
+				"session_idle_timeout": tftypes.NewValue(tftypes.String, nil),
+				"save_config":          save,
+			})
+			var resp provider.ConfigureResponse
+			p.Configure(ctx, provider.ConfigureRequest{Config: tfsdk.Config{Schema: sresp.Schema, Raw: raw}}, &resp)
+			if tc.wantErr != "" {
+				if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), tc.wantErr) {
+					t.Fatalf("diagnostics = %v, want error containing %q", resp.Diagnostics, tc.wantErr)
+				}
+				return
+			}
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("diagnostics: %v", resp.Diagnostics)
+			}
+			if got := resp.ResourceData.(*Config).SaveConfig; got != tc.want {
+				t.Fatalf("SaveConfig = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

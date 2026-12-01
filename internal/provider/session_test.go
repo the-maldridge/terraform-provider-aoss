@@ -3,8 +3,11 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,8 +36,12 @@ type fakeSwitch struct {
 	// returned from SendConfig, like a line the switch rejects.
 	onConfigErr func(input string) error
 
+	// saveErr, if set, fails every Save.
+	saveErr error
+
 	dials         int
 	closes        int
+	saves         int
 	probes        int
 	useAfterClose int
 	showLog       []string
@@ -134,6 +141,26 @@ func (c *fakeConn) Prompt(context.Context) (string, error) {
 		return "idf02#", nil
 	}
 	return f.prompt, nil
+}
+
+func (c *fakeConn) Save(context.Context) error {
+	f := c.sw
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := c.use(); err != nil {
+		return err
+	}
+	if f.saveErr != nil {
+		return f.saveErr
+	}
+	f.saves++
+	return nil
+}
+
+func (f *fakeSwitch) saveCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saves
 }
 
 func (c *fakeConn) Close(context.Context) error {
@@ -564,5 +591,130 @@ func TestValidateIdleTimeout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			checkDiags(t, stringDiags(stringFunc{check: validateIdleTimeout}, "session_idle_timeout", tc.value), tc.wantErr, tc.errMsg)
 		})
+	}
+}
+
+// change sends one config line through useSwitch.
+func change(t *testing.T, cfg *Config, line string) error {
+	t.Helper()
+	return useSwitch(context.Background(), cfg, func(s *session) error {
+		return s.SendConfig(context.Background(), line)
+	})
+}
+
+func TestSaveConfigAfterChange(t *testing.T) {
+	f := &fakeSwitch{shows: map[string]string{"show running-config": "hostname \"idf02\"\n"}}
+	cfg := newFakeConfig(f)
+	cfg.SaveConfig = true
+	// Reads leave nothing to save.
+	if err := useSwitch(context.Background(), cfg, func(s *session) error {
+		_, err := s.Show(context.Background(), "show running-config")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.saveCount(); n != 0 {
+		t.Fatalf("a read saved %d times", n)
+	}
+	if err := change(t, cfg, "vlan 10"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.saveCount(); n != 1 {
+		t.Fatalf("saves after a change = %d, want 1", n)
+	}
+	// Saved: a later read does not save again.
+	if err := useSwitch(context.Background(), cfg, func(*session) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.saveCount(); n != 1 {
+		t.Fatalf("saves = %d after a read, want still 1", n)
+	}
+}
+
+func TestSaveConfigOffByDefault(t *testing.T) {
+	f := &fakeSwitch{}
+	cfg := newFakeConfig(f)
+	if err := change(t, cfg, "vlan 10"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.saveCount(); n != 0 {
+		t.Fatalf("saved %d times without save_config", n)
+	}
+}
+
+func TestSaveConfigLastOfBurstSaves(t *testing.T) {
+	// Three changes queue up behind one that holds the switch: only the
+	// last to run saves.
+	f := &fakeSwitch{}
+	cfg := newFakeConfig(f)
+	cfg.SaveConfig = true
+	holding, release := make(chan struct{}), make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		_ = useSwitch(context.Background(), cfg, func(s *session) error {
+			close(holding)
+			<-release
+			return s.SendConfig(context.Background(), "vlan 1")
+		})
+	}()
+	<-holding
+	for i := 2; i <= 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := change(t, cfg, fmt.Sprintf("vlan %d", i)); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	for atomic.LoadInt32(&cfg.waiting) != 3 {
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	wg.Wait()
+	if n := len(f.config); n != 4 {
+		t.Fatalf("changes sent = %d, want 4", n)
+	}
+	if n := f.saveCount(); n != 1 {
+		t.Fatalf("saves = %d, want 1", n)
+	}
+}
+
+func TestSaveConfigFailureIsRetried(t *testing.T) {
+	f := &fakeSwitch{saveErr: errors.New("flash busy")}
+	cfg := newFakeConfig(f)
+	cfg.SaveConfig = true
+	err := change(t, cfg, "vlan 10")
+	if err == nil || !strings.Contains(err.Error(), "write memory") || !strings.Contains(err.Error(), "flash busy") {
+		t.Fatalf("change = %v, want the save failure", err)
+	}
+	f.mu.Lock()
+	f.saveErr = nil
+	f.mu.Unlock()
+	// The next operation, even a read, saves what is still unsaved.
+	if err := useSwitch(context.Background(), cfg, func(*session) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.saveCount(); n != 1 {
+		t.Fatalf("saves = %d, want 1", n)
+	}
+}
+
+func TestSaveConfigAfterFailedChange(t *testing.T) {
+	// A change that fails may have reached the switch in part, and its
+	// session is discarded: the save runs on a fresh one.
+	f := &fakeSwitch{configErr: errors.New("Invalid input: vlan")}
+	cfg := newFakeConfig(f)
+	cfg.SaveConfig = true
+	if err := change(t, cfg, "vlan 10"); err == nil {
+		t.Fatal("change succeeded, want the switch's rejection")
+	}
+	if n := f.saveCount(); n != 1 {
+		t.Fatalf("saves = %d, want 1", n)
+	}
+	if dials, _, _ := f.stats(); dials != 2 {
+		t.Fatalf("dials = %d, want 2 (the failed session is not reused)", dials)
 	}
 }

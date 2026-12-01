@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
@@ -24,6 +25,13 @@ type Config struct {
 	// IdleTimeout is how long the SSH session stays open with nothing to
 	// do; 0 closes it after every operation.
 	IdleTimeout time.Duration
+	// SaveConfig runs "write memory" after changes; see useSwitch.
+	SaveConfig bool
+
+	// waiting counts operations waiting for switchMu, so the last of a
+	// burst of changes knows it is last and saves. Used only through
+	// sync/atomic (a plain int32, so tests may copy a Config).
+	waiting int32
 
 	// state holds the show cache and kept-open SSH session shared by every
 	// resource and data source of this provider instance; see switchState.
@@ -49,6 +57,7 @@ type providerModel struct {
 	Password types.String `tfsdk:"password"`
 
 	SessionIdleTimeout types.String `tfsdk:"session_idle_timeout"`
+	SaveConfig         types.Bool   `tfsdk:"save_config"`
 }
 
 // New returns a constructor for the provider, as providerserver expects.
@@ -89,6 +98,15 @@ func (p *aossProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp 
 					stringFunc{desc: "must be a non-negative duration such as \"5s\"", check: validateIdleTimeout},
 				},
 			},
+			"save_config": schema.BoolAttribute{
+				Optional: true,
+				Description: "Save the running config to the startup config (`write memory`) once the changes Terraform makes are done, " +
+					"so they survive a reboot. The save runs when a change finishes and no other operation is waiting for the switch, " +
+					"so a batch of changes is saved once, at the end. Terraform starts a resource only after the resources it depends on " +
+					"are done, so a configuration with dependencies may save more than once. A failed save fails the operation that ran it, " +
+					"and the change is retried on the next apply. This saves the whole running config, including changes made outside Terraform. " +
+					"Defaults to false: changes are made to the running config only. May also be set with the AOSS_SAVE_CONFIG environment variable.",
+			},
 		},
 	}
 }
@@ -120,6 +138,20 @@ func (p *aossProvider) Configure(ctx context.Context, req provider.ConfigureRequ
 		dial:     p.dial,
 	}
 	idle := value("session_idle_timeout", m.SessionIdleTimeout, "AOSS_SESSION_IDLE_TIMEOUT")
+	switch {
+	case m.SaveConfig.IsUnknown():
+		resp.Diagnostics.AddAttributeError(path.Root("save_config"), "Unknown provider configuration",
+			"save_config is not known until apply. Set it statically or via the AOSS_SAVE_CONFIG environment variable.")
+	case !m.SaveConfig.IsNull():
+		cfg.SaveConfig = m.SaveConfig.ValueBool()
+	case os.Getenv("AOSS_SAVE_CONFIG") != "":
+		v, err := strconv.ParseBool(os.Getenv("AOSS_SAVE_CONFIG"))
+		if err != nil {
+			resp.Diagnostics.AddAttributeError(path.Root("save_config"), "Invalid provider configuration",
+				fmt.Sprintf("AOSS_SAVE_CONFIG must be true or false, got %q", os.Getenv("AOSS_SAVE_CONFIG")))
+		}
+		cfg.SaveConfig = v
+	}
 	if resp.Diagnostics.HasError() {
 		return
 	}

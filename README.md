@@ -62,6 +62,16 @@ the SSH session stays open between operations so they can share one
 login, as a duration such as `"5s"` (the default) or `"1m"`. `"0s"`
 logs in and out for every operation.
 
+`save_config = true` (or `AOSS_SAVE_CONFIG=true`) saves the running
+config to the startup config (`write memory`) once Terraform's changes
+are done, so they survive a reboot. The save runs when a change
+finishes and no other operation is waiting for the switch, so a batch
+of changes is saved once; a configuration with dependencies may save
+once per step. It saves the whole running config, including changes
+made outside Terraform. A failed save fails the operation that ran it,
+and the next apply retries. By default changes are made to the running
+config only.
+
 To see the provider reuse sessions and cached `show` output, run with
 `TF_LOG=DEBUG` and look for `aoss:` lines. Terraform writes logs to
 stderr, so redirect it when filtering:
@@ -107,8 +117,10 @@ log in as an account that is not, such as manager. `method = "none"` or
 destroying the resource turns enforcement off. RADIUS and TACACS+
 methods are not supported.
 
-The provider never runs `write memory`, so if a change locks you out,
-reloading the switch restores the saved startup configuration.
+Unless `save_config` is set, the provider never runs `write memory`,
+so if a change locks you out, reloading the switch restores the saved
+startup configuration. With `save_config`, a lockout is saved too:
+leave it off until enforcement is known to work.
 
 ```hcl
 resource "aoss_command_authorization" "this" {

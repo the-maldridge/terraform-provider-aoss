@@ -332,3 +332,14 @@ func TestCloseFollowsRecording(t *testing.T) {
 		}
 	}
 }
+
+func TestSave(t *testing.T) {
+	synthetic(t, [][]transcript.Event{
+		cmd("write memory", "", "idf02#"),
+	}, func(t *testing.T, ctx context.Context, cl *Client) {
+		if err := cl.Save(ctx); err != nil {
+			t.Fatalf("Save: %v", err)
+		}
+		used(t, cl)
+	})
+}

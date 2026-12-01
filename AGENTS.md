@@ -126,8 +126,12 @@ attribute, and attribute names and types must not change: v0.0.x state
 was written by SDKv2 and must still decode. Changing a type or removing
 an attribute needs a schema version bump and a state upgrader.
 
-The provider does not run `write memory`, so changes are not saved to
-startup config.
+Changes go to the running config only, unless the provider's
+`save_config` is set: then `useSwitch` runs `write memory` after a
+change when no other operation is waiting for the switch (the last of
+a burst saves). Changes made through any `session` method that sends
+config must set `switchState.unsaved`, as `SendConfig` and
+`RemoveVLAN` do.
 
 ## Things that will bite you
 
@@ -154,7 +158,8 @@ startup config.
   (`core0>`); `Close` sends `logout`. It asks "Do you want to log out
   (y/n)?" and, with unsaved changes, "Do you want to save the current
   configuration (y/n)?". Each takes a single key and ignores a bare
-  return; the answers are `y` and `n`, since the provider never saves.
+  return. The answers are `y` and `n`: saving is `save_config`'s job,
+  and a logout must not save behind its back.
   Recordings ending in `exit` replay it instead.
 - **Pager.** `no page` is sent when the session opens. A `-- MORE --` stop
   corrupts every later command.
