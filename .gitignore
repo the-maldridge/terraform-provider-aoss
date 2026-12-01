@@ -3,3 +3,7 @@
 
 # goreleaser artifacts
 /dist/
+
+# Local workspace for trying unreleased dependencies (see AGENTS.md)
+go.work
+go.work.sum

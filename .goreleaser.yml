@@ -5,7 +5,12 @@ before:
   hooks:
     - go mod tidy
 builds:
-- mod_timestamp: '{{ .CommitTimestamp }}'
+- env:
+    # The provider must be a static binary that runs on glibc and musl
+    # alike. Native builds have cgo on by default, which links the
+    # system resolver dynamically.
+    - CGO_ENABLED=0
+  mod_timestamp: '{{ .CommitTimestamp }}'
   flags:
     - -trimpath
   ldflags:

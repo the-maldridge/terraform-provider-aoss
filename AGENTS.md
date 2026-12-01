@@ -220,6 +220,8 @@ config must set `switchState.unsaved`, as `SendConfig` and
 - Comments explain *why*, especially device quirks. Keep that style: most
   of the non-obvious behavior is documented right where it is handled.
 - Commit messages are short and imperative ("Add aoss_trunk resource").
-- Releases come from pushing a `v*` tag. GoReleaser builds, signs with GPG,
+- Releases come from pushing a `v*` tag. The tagged commit's
+  `CHANGELOG.md` needs a `## vX.Y.Z (date)` section: the release workflow
+  publishes it as the release notes and fails without it. GoReleaser builds, signs with GPG,
   and publishes (`.github/workflows/release.yml`). Do not tag or release
   unless asked.
