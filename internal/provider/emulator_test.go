@@ -77,6 +77,15 @@ func emulateLine(rc, line string) string {
 		return addRootLine(rc, line)
 	}
 	switch line {
+	case "allow-unsupported-transceiver confirm":
+		return addRootLine(rc, "allow-unsupported-transceiver")
+	case "no dhcp config-file-update", "no dhcp image-file-update",
+		"activate software-update disable", "activate provision disable":
+		return addRootLine(rc, line)
+	case "dhcp config-file-update", "dhcp image-file-update":
+		return removeRootLine(rc, "no "+line)
+	case "activate software-update enable", "activate provision enable":
+		return removeRootLine(rc, strings.TrimSuffix(line, "enable")+"disable")
 	case "spanning-tree":
 		return addRootLine(rc, line)
 	case "no spanning-tree":

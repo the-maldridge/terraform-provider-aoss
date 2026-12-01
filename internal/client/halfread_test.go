@@ -20,6 +20,7 @@ func TestParsersRejectHalfReadLines(t *testing.T) {
 	cmdAuth := func(s string) error { _, err := ParseRunningConfigCommandAuthorization(s); return err }
 	igmp := func(s string) error { _, err := ParseRunningConfigIGMP(s); return err }
 	stpGlobal := func(s string) error { _, err := ParseRunningConfigSTPGlobal(s); return err }
+	system := func(s string) error { _, err := ParseRunningConfigSystemSettings(s); return err }
 
 	tests := map[string]struct {
 		parse func(string) error
@@ -43,6 +44,8 @@ func TestParsersRejectHalfReadLines(t *testing.T) {
 		"igmp":                {igmp, "igmp\n", "igmp"},
 		"stp bridge priority": {stpGlobal, "spanning-tree priority\n", "spanning-tree priority"},
 		"stp mode":            {stpGlobal, "spanning-tree mode\n", "spanning-tree mode"},
+		"activate":            {system, "activate provision\n", "activate provision"},
+		"no dhcp":             {system, "no dhcp\n", "no dhcp"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -77,6 +80,7 @@ func TestParsersAcceptRealConfigs(t *testing.T) {
 		"cmd auth":   func(s string) error { _, err := ParseRunningConfigCommandAuthorization(s); return err },
 		"igmp":       func(s string) error { _, err := ParseRunningConfigIGMP(s); return err },
 		"stp global": func(s string) error { _, err := ParseRunningConfigSTPGlobal(s); return err },
+		"system":     func(s string) error { _, err := ParseRunningConfigSystemSettings(s); return err },
 	} {
 		if err := parse(cfg); err != nil {
 			t.Errorf("%s: %v", name, err)

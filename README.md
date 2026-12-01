@@ -278,6 +278,32 @@ resource "aoss_static_route" "default" {
 }
 ```
 
+### `aoss_system_settings`
+
+Manages switch-wide settings: third-party transceivers
+(`allow-unsupported-transceiver`), DHCP auto-update of the config file
+and firmware image (`dhcp config-file-update`, `dhcp image-file-update`)
+and HPE Activate (`activate software-update`, `activate provision`).
+Declare it once per switch. Only the attributes you set are managed,
+and destroying the resource leaves the settings as they are.
+
+Unsupported transceivers are only ever turned on, using the `confirm`
+form to skip the warranty prompt. Turning them off takes third-party
+optics down until they are reseated or the switch is power cycled, so
+the provider refuses it; do it on the console if you mean it. Modules
+already inserted stay down after turning it on until they are
+reseated.
+
+```hcl
+resource "aoss_system_settings" "this" {
+  allow_unsupported_transceivers = true
+  dhcp_config_file_update        = false
+  dhcp_image_file_update         = false
+  activate_software_update       = false
+  activate_provision             = false
+}
+```
+
 ### `aoss_trunk`
 
 Creates a trunk circuit (`trunk <ports> <name> <mode>` in the root
