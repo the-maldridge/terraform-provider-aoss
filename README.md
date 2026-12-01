@@ -227,12 +227,32 @@ resource "aoss_snmp_community" "monitoring" {
 }
 ```
 
+### `aoss_spanning_tree`
+
+Manages spanning tree switch-wide: whether it runs (`spanning-tree`,
+default on) and the bridge priority (`spanning-tree priority`, 0-15,
+default 8; the switch multiplies it by 4096). Declare it once per
+switch. Only the default MSTP mode is supported: changing the mode
+prompts and resets the SSH session, so a switch in another mode is
+refused. Enabling spanning tree makes ports re-converge, which can
+briefly interrupt traffic. The priority is set before spanning tree
+starts. Destroying the resource turns spanning tree off and restores
+the default priority. Per-port priorities stay with
+`aoss_spanning_tree_port`.
+
+```hcl
+resource "aoss_spanning_tree" "this" {
+  priority = 8
+}
+```
+
 ### `aoss_spanning_tree_port`
 
 Sets the spanning-tree port priority of one port or trunk
 (`spanning-tree <port> priority <n>`, 0-15, default 8; the switch
 multiplies it by 16). Destroying the resource restores the default. It
-does not enable spanning tree itself. If the port or trunk disappears
+takes effect only while spanning tree is running; enable it with
+`aoss_spanning_tree`. If the port or trunk disappears
 from the switch the resource drops out of state. Import with the port
 number or trunk name as the id.
 

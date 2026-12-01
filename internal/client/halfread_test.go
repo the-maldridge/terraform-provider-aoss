@@ -19,27 +19,30 @@ func TestParsersRejectHalfReadLines(t *testing.T) {
 	auth := func(s string) error { _, err := ParseRunningConfigAuthGroups(s); return err }
 	cmdAuth := func(s string) error { _, err := ParseRunningConfigCommandAuthorization(s); return err }
 	igmp := func(s string) error { _, err := ParseRunningConfigIGMP(s); return err }
+	stpGlobal := func(s string) error { _, err := ParseRunningConfigSTPGlobal(s); return err }
 
 	tests := map[string]struct {
 		parse func(string) error
 		cfg   string
 		line  string
 	}{
-		"vlan name":          {vlans, "vlan 10\n   name \"Long VLAN\n   exit\n", `   name "Long VLAN`},
-		"vlan tagged":        {vlans, "vlan 10\n   tagged\n   exit\n", "   tagged"},
-		"vlan no untagged":   {vlans, "vlan 10\n   no untagged\n   exit\n", "   no untagged"},
-		"interface name":     {ifaces, "interface 3\n   name \"a long\n   exit\n", `   name "a long`},
-		"trunk":              {trunks, "trunk 25-26 trk1\n", "trunk 25-26 trk1"},
-		"route":              {routes, "ip route 10.0.0.0 255.0.0.0\n", "ip route 10.0.0.0 255.0.0.0"},
-		"snmp community":     {snmp, "snmp-server community \"pub\n", `snmp-server community "pub`},
-		"snooping vlan":      {snoop, "dhcp-snooping vlan\n", "dhcp-snooping vlan"},
-		"stp priority":       {stp, "spanning-tree Trk1 priority\n", "spanning-tree Trk1 priority"},
-		"auth rule":          {auth, `aaa authorization group "ro" 6 match-command "show interface counters"` + "\n", `aaa authorization group "ro" 6 match-command "show interface counters"`},
-		"local user group":   {auth, `aaa authentication local-user "monitor" group` + "\n", `aaa authentication local-user "monitor" group`},
-		"local user name":    {auth, `aaa authentication local-user "moni` + "\n", `aaa authentication local-user "moni`},
-		"local user group 2": {auth, `aaa authentication local-user "monitor" group "read` + "\n", `aaa authentication local-user "monitor" group "read`},
-		"command auth":       {cmdAuth, "aaa authorization commands\n", "aaa authorization commands"},
-		"igmp":               {igmp, "igmp\n", "igmp"},
+		"vlan name":           {vlans, "vlan 10\n   name \"Long VLAN\n   exit\n", `   name "Long VLAN`},
+		"vlan tagged":         {vlans, "vlan 10\n   tagged\n   exit\n", "   tagged"},
+		"vlan no untagged":    {vlans, "vlan 10\n   no untagged\n   exit\n", "   no untagged"},
+		"interface name":      {ifaces, "interface 3\n   name \"a long\n   exit\n", `   name "a long`},
+		"trunk":               {trunks, "trunk 25-26 trk1\n", "trunk 25-26 trk1"},
+		"route":               {routes, "ip route 10.0.0.0 255.0.0.0\n", "ip route 10.0.0.0 255.0.0.0"},
+		"snmp community":      {snmp, "snmp-server community \"pub\n", `snmp-server community "pub`},
+		"snooping vlan":       {snoop, "dhcp-snooping vlan\n", "dhcp-snooping vlan"},
+		"stp priority":        {stp, "spanning-tree Trk1 priority\n", "spanning-tree Trk1 priority"},
+		"auth rule":           {auth, `aaa authorization group "ro" 6 match-command "show interface counters"` + "\n", `aaa authorization group "ro" 6 match-command "show interface counters"`},
+		"local user group":    {auth, `aaa authentication local-user "monitor" group` + "\n", `aaa authentication local-user "monitor" group`},
+		"local user name":     {auth, `aaa authentication local-user "moni` + "\n", `aaa authentication local-user "moni`},
+		"local user group 2":  {auth, `aaa authentication local-user "monitor" group "read` + "\n", `aaa authentication local-user "monitor" group "read`},
+		"command auth":        {cmdAuth, "aaa authorization commands\n", "aaa authorization commands"},
+		"igmp":                {igmp, "igmp\n", "igmp"},
+		"stp bridge priority": {stpGlobal, "spanning-tree priority\n", "spanning-tree priority"},
+		"stp mode":            {stpGlobal, "spanning-tree mode\n", "spanning-tree mode"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -73,6 +76,7 @@ func TestParsersAcceptRealConfigs(t *testing.T) {
 		"auth":       func(s string) error { _, err := ParseRunningConfigAuthGroups(s); return err },
 		"cmd auth":   func(s string) error { _, err := ParseRunningConfigCommandAuthorization(s); return err },
 		"igmp":       func(s string) error { _, err := ParseRunningConfigIGMP(s); return err },
+		"stp global": func(s string) error { _, err := ParseRunningConfigSTPGlobal(s); return err },
 	} {
 		if err := parse(cfg); err != nil {
 			t.Errorf("%s: %v", name, err)

@@ -51,6 +51,7 @@ func emulate(f *fakeSwitch, ignore ...string) {
 
 var (
 	emuVLANHeaderRe  = regexp.MustCompile(`^vlan \d+$`)
+	emuSTPBridgeRe   = regexp.MustCompile(`^spanning-tree priority (\d+)$`)
 	emuSTPPriorityRe = regexp.MustCompile(`^spanning-tree (\S+) priority (\d+)$`)
 	emuCommunityRe   = regexp.MustCompile(`^(no )?snmp-server community "([^"]*)"(.*)$`)
 	emuSnoopVLANRe   = regexp.MustCompile(`^(no )?dhcp-snooping vlan (.+)$`)
@@ -76,6 +77,10 @@ func emulateLine(rc, line string) string {
 		return addRootLine(rc, line)
 	}
 	switch line {
+	case "spanning-tree":
+		return addRootLine(rc, line)
+	case "no spanning-tree":
+		return removeRootLine(rc, "spanning-tree")
 	case "igmp filter-unknown-mcast":
 		return addRootLine(rc, line)
 	case "no igmp filter-unknown-mcast":
@@ -88,6 +93,14 @@ func emulateLine(rc, line string) string {
 		return addRootLine(rc, line)
 	case "no dhcp-snooping":
 		return removeRootLine(rc, "dhcp-snooping")
+	}
+	if m := emuSTPBridgeRe.FindStringSubmatch(line); m != nil {
+		// The default bridge priority (8) is not printed.
+		rc = removeRootLinePrefix(rc, "spanning-tree priority ")
+		if m[1] != "8" {
+			rc = addRootLine(rc, line)
+		}
+		return rc
 	}
 	if m := emuSTPPriorityRe.FindStringSubmatch(line); m != nil {
 		// The switch prints only non-default priorities.

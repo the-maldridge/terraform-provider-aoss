@@ -68,3 +68,76 @@ func STPPortPriority(priorities map[string]int, ref string) int {
 func STPPortPriorityCommand(ref string, priority int) string {
 	return fmt.Sprintf("spanning-tree %s priority %d", ref, priority)
 }
+
+// STPModeMSTP is the switch's default spanning-tree mode, which the
+// running config does not print.
+const STPModeMSTP = "mstp"
+
+// STPGlobal is the switch-wide spanning-tree configuration.
+type STPGlobal struct {
+	// Enabled is the bare `spanning-tree` line.
+	Enabled bool
+	// Priority is the bridge priority step, 0-15 (x4096). The running
+	// config prints `spanning-tree priority N` only when it is not the
+	// default 8, and it persists while spanning tree is off.
+	Priority int
+	// Mode is "mstp" unless a `spanning-tree mode <mode>` line says
+	// otherwise.
+	Mode string
+}
+
+// ParseRunningConfigSTPGlobal reads the switch-wide spanning-tree
+// configuration from a "show running-config" output.
+func ParseRunningConfigSTPGlobal(output string) (STPGlobal, error) {
+	s := STPGlobal{Priority: DefaultSTPPortPriority, Mode: STPModeMSTP}
+	for _, line := range rootLines(output) {
+		fields := strings.Fields(line)
+		if len(fields) == 0 || fields[0] != "spanning-tree" {
+			continue
+		}
+		switch {
+		case len(fields) == 1:
+			s.Enabled = true
+		case fields[1] == "priority":
+			if len(fields) != 3 {
+				return STPGlobal{}, halfRead(line)
+			}
+			n, err := strconv.Atoi(fields[2])
+			if err != nil || n < 0 || n > MaxSTPPortPriority {
+				return STPGlobal{}, fmt.Errorf("aoss: %q: invalid bridge priority", line)
+			}
+			s.Priority = n
+		case fields[1] == "mode":
+			if len(fields) != 3 {
+				return STPGlobal{}, halfRead(line)
+			}
+			s.Mode = fields[2]
+		}
+	}
+	return s, nil
+}
+
+// BuildSTPGlobalConfig returns the lines that move current to desired,
+// or "" when nothing changes. The priority is set before spanning tree
+// is enabled, so the switch joins the topology with it, and reset after
+// spanning tree is disabled. The switch has no `no` form for the
+// priority; setting 8 restores the default.
+func BuildSTPGlobalConfig(current, desired STPGlobal) string {
+	var lines []string
+	priority := func() {
+		if current.Priority != desired.Priority {
+			lines = append(lines, fmt.Sprintf("spanning-tree priority %d", desired.Priority))
+		}
+	}
+	switch {
+	case !current.Enabled && desired.Enabled:
+		priority()
+		lines = append(lines, "spanning-tree")
+	case current.Enabled && !desired.Enabled:
+		lines = append(lines, "no spanning-tree")
+		priority()
+	default:
+		priority()
+	}
+	return strings.Join(lines, "\n")
+}

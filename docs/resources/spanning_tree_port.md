@@ -3,12 +3,12 @@
 page_title: "aoss_spanning_tree_port Resource - terraform-provider-aoss"
 subcategory: ""
 description: |-
-  Manages the spanning-tree port priority of one port or trunk (spanning-tree <port> priority <n>). Destroying the resource restores the default priority. This does not enable spanning tree itself; the priority only takes effect where spanning tree is running.
+  Manages the spanning-tree port priority of one port or trunk (spanning-tree <port> priority <n>). Destroying the resource restores the default priority. The priority takes effect only while spanning tree is running; enable it with aoss_spanning_tree.
 ---
 
 # aoss_spanning_tree_port (Resource)
 
-Manages the spanning-tree port priority of one port or trunk (`spanning-tree <port> priority <n>`). Destroying the resource restores the default priority. This does not enable spanning tree itself; the priority only takes effect where spanning tree is running.
+Manages the spanning-tree port priority of one port or trunk (`spanning-tree <port> priority <n>`). Destroying the resource restores the default priority. The priority takes effect only while spanning tree is running; enable it with `aoss_spanning_tree`.
 
 ## Example Usage
 

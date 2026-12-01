@@ -47,7 +47,7 @@ func (r *stpPortResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 	resp.Schema = schema.Schema{
 		Description: "Manages the spanning-tree port priority of one port or trunk (`spanning-tree <port> priority <n>`). " +
 			"Destroying the resource restores the default priority. " +
-			"This does not enable spanning tree itself; the priority only takes effect where spanning tree is running.",
+			"The priority takes effect only while spanning tree is running; enable it with `aoss_spanning_tree`.",
 		Attributes: map[string]schema.Attribute{
 			"id": schema.StringAttribute{
 				Computed:    true,

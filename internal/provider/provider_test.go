@@ -29,7 +29,7 @@ func TestProvider(t *testing.T) {
 			t.Errorf("schema error: %s: %s", d.Summary, d.Detail)
 		}
 	}
-	wantResources := []string{"aoss_authorization_group", "aoss_command_authorization", "aoss_dhcp_snooping", "aoss_hostname", "aoss_igmp", "aoss_interface", "aoss_management_services", "aoss_management_vlan", "aoss_primary_vlan", "aoss_snmp_community", "aoss_spanning_tree_port", "aoss_static_route", "aoss_trunk", "aoss_vlan"}
+	wantResources := []string{"aoss_authorization_group", "aoss_command_authorization", "aoss_dhcp_snooping", "aoss_hostname", "aoss_igmp", "aoss_interface", "aoss_management_services", "aoss_management_vlan", "aoss_primary_vlan", "aoss_snmp_community", "aoss_spanning_tree", "aoss_spanning_tree_port", "aoss_static_route", "aoss_trunk", "aoss_vlan"}
 	for _, name := range wantResources {
 		s, ok := resp.ResourceSchemas[name]
 		if !ok {
