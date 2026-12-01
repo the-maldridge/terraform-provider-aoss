@@ -30,9 +30,7 @@ dependencies.
 ## Requirements
 
 - [Terraform](https://developer.hashicorp.com/terraform) >= 1.0
-- Go >= 1.26 (for development). Until bowden is published, development
-  needs it checked out next to this repository (`../bowden`), which
-  `go.work` points at.
+- Go >= 1.26 (for development).
 
 ## Provider configuration
 

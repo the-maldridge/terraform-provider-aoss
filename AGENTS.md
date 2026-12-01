@@ -11,11 +11,10 @@ API: it opens an SSH session with bowden
 `show` output with TextFSM templates. bowden is pure Go, so the
 provider builds with `CGO_ENABLED=0`; keep it free of CGO.
 
-bowden is not published yet. `go.work` (`use . ../bowden`) resolves it
-from a checkout next to this repository, so `go.mod` has no requirement
-for it and `go mod tidy` fails; build and test through the workspace.
-Releases (and the goreleaser `go mod tidy` hook) need bowden published
-and required in `go.mod` first.
+bowden is an ordinary `go.mod` requirement. To try a bowden change
+before it is released, point at a local checkout with a `go.work` that
+is not committed (`go work init . ../bowden`) or a temporary `replace`,
+and drop it before committing.
 The provider is built on the Terraform Plugin Framework
 (`terraform-plugin-framework`, protocol 6). It was ported from SDKv2
 after v0.0.2.
