@@ -1,0 +1,2 @@
+privileged_exec: "core0#"
+configuration: "core0(config)#"

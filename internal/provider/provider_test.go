@@ -11,6 +11,8 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
+
+	"github.com/the-maldridge/terraform-provider-aoss/internal/client"
 )
 
 // TestProvider serves the provider and fetches its schema, which makes
@@ -69,7 +71,16 @@ func TestConfigValidate(t *testing.T) {
 		"missing host": {
 			cfg:     Config{Username: "admin", Password: "secret"},
 			wantErr: true,
-			errMsg:  "host must be set",
+			errMsg:  "host (or serial_device, for the console) must be set",
+		},
+		"serial": {
+			cfg:     Config{SerialDevice: "/dev/ttyUSB0", Username: "admin", Password: "secret"},
+			wantErr: false,
+		},
+		"host and serial": {
+			cfg:     Config{Host: "10.0.0.1", SerialDevice: "/dev/ttyUSB0", Username: "admin", Password: "secret"},
+			wantErr: true,
+			errMsg:  "set one",
 		},
 		"missing username": {
 			cfg:     Config{Host: "10.0.0.1", Password: "secret"},
@@ -127,6 +138,8 @@ func TestConfigureIdleTimeout(t *testing.T) {
 			p.Schema(ctx, provider.SchemaRequest{}, &sresp)
 			typ := sresp.Schema.Type().TerraformType(ctx)
 			vals := map[string]tftypes.Value{
+				"serial_device":        tftypes.NewValue(tftypes.String, nil),
+				"serial_baud":          tftypes.NewValue(tftypes.Number, nil),
 				"host":                 tftypes.NewValue(tftypes.String, "h"),
 				"username":             tftypes.NewValue(tftypes.String, "u"),
 				"password":             tftypes.NewValue(tftypes.String, "p"),
@@ -182,6 +195,8 @@ func TestConfigureSaveConfig(t *testing.T) {
 				save = tftypes.NewValue(tftypes.Bool, *tc.config)
 			}
 			raw := tftypes.NewValue(sresp.Schema.Type().TerraformType(ctx), map[string]tftypes.Value{
+				"serial_device":        tftypes.NewValue(tftypes.String, nil),
+				"serial_baud":          tftypes.NewValue(tftypes.Number, nil),
 				"host":                 tftypes.NewValue(tftypes.String, "h"),
 				"username":             tftypes.NewValue(tftypes.String, "u"),
 				"password":             tftypes.NewValue(tftypes.String, "p"),
@@ -201,6 +216,62 @@ func TestConfigureSaveConfig(t *testing.T) {
 			}
 			if got := resp.ResourceData.(*Config).SaveConfig; got != tc.want {
 				t.Fatalf("SaveConfig = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestConfigureSerial(t *testing.T) {
+	tests := map[string]struct {
+		baud    any // nil, or an int64 configured
+		env     string
+		want    int
+		wantErr string
+	}{
+		"default":          {want: 0},
+		"configured":       {baud: int64(115200), want: 115200},
+		"from env":         {env: "19200", want: 19200},
+		"config beats env": {baud: int64(38400), env: "19200", want: 38400},
+		"invalid env":      {env: "fast", wantErr: "AOSS_SERIAL_BAUD must be a positive number"},
+		"zero env":         {env: "0", wantErr: "AOSS_SERIAL_BAUD must be a positive number"},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("AOSS_SERIAL_BAUD", tc.env)
+			t.Setenv("AOSS_HOST", "")
+			ctx := context.Background()
+			p := &aossProvider{}
+			var sresp provider.SchemaResponse
+			p.Schema(ctx, provider.SchemaRequest{}, &sresp)
+			typ := sresp.Schema.Type().TerraformType(ctx)
+			baud := tftypes.NewValue(tftypes.Number, nil)
+			if tc.baud != nil {
+				baud = tftypes.NewValue(tftypes.Number, tc.baud)
+			}
+			vals := map[string]tftypes.Value{
+				"host":                 tftypes.NewValue(tftypes.String, nil),
+				"serial_device":        tftypes.NewValue(tftypes.String, "/dev/ttyUSB0"),
+				"serial_baud":          baud,
+				"username":             tftypes.NewValue(tftypes.String, "u"),
+				"password":             tftypes.NewValue(tftypes.String, "p"),
+				"session_idle_timeout": tftypes.NewValue(tftypes.String, nil),
+				"save_config":          tftypes.NewValue(tftypes.Bool, nil),
+			}
+			req := provider.ConfigureRequest{Config: tfsdk.Config{Schema: sresp.Schema, Raw: tftypes.NewValue(typ, vals)}}
+			var resp provider.ConfigureResponse
+			p.Configure(ctx, req, &resp)
+			if tc.wantErr != "" {
+				if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Detail(), tc.wantErr) {
+					t.Fatalf("diagnostics = %v, want error containing %q", resp.Diagnostics, tc.wantErr)
+				}
+				return
+			}
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("diagnostics = %v", resp.Diagnostics)
+			}
+			cfg := resp.ResourceData.(*Config)
+			if cfg.SerialDevice != "/dev/ttyUSB0" || cfg.SerialBaud != tc.want || transport(cfg) != client.TransportSerial {
+				t.Fatalf("cfg = %+v, want serial at %d", cfg, tc.want)
 			}
 		})
 	}

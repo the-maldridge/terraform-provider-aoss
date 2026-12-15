@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `serial_device` and `serial_baud` provider options: manage the
+  switch over its serial console instead of SSH, for changes that may
+  cut off the network path. The provider logs in on the console, runs
+  `enable` with `username` and `password` when it lands at operator
+  level, and logs out when done. The collector takes
+  `AOSS_SERIAL_DEVICE` and `AOSS_SERIAL_BAUD` too.
+- Fix: a session kept open for reuse was abandoned when Terraform
+  stopped the provider. The provider now logs out on exit, so the
+  console is not left logged in.
+
 ## v0.1.0 (2026-12-01)
 
 Changes since v0.0.2.

@@ -49,8 +49,29 @@ The switch's SSH host key must already be trusted: it is checked
 against `~/.ssh/known_hosts`, or the file named by `AOSS_KNOWN_HOSTS`.
 `ssh-keyscan <host> >> ~/.ssh/known_hosts` adds it.
 
+To manage the switch over its serial console instead, set
+`serial_device` in place of `host`:
+
+```hcl
+provider "aoss" {
+  serial_device = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_XXXXXXXX-if00-port0"
+  username      = var.switch_user
+  password      = var.switch_pass
+}
+```
+
+The console runs at 9600 8N1 unless `serial_baud` says otherwise.
+`AOSS_SERIAL_DEVICE` and `AOSS_SERIAL_BAUD` set the same from the
+environment. The provider logs in on the console, runs `enable` with
+`username` and `password` when the console lands at operator level,
+and logs out when it is done. It takes the port for itself while it
+runs, so close any terminal program attached to it first. At 9600
+baud it is much slower than SSH (the `aoss_interfaces` data source
+reads each port separately, about two seconds a port), so expect a
+plan to take a minute or more.
+
 `session_idle_timeout` (or `AOSS_SESSION_IDLE_TIMEOUT`) sets how long
-the SSH session stays open between operations so they can share one
+the session stays open between operations so they can share one
 login, as a duration such as `"5s"` (the default) or `"1m"`. `"0s"`
 logs in and out for every operation.
 

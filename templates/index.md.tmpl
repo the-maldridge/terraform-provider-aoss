@@ -22,6 +22,25 @@ The switch's SSH host key must already be trusted.  It is checked
 against `~/.ssh/known_hosts`, or the file named by `AOSS_KNOWN_HOSTS`;
 `ssh-keyscan <host> >> ~/.ssh/known_hosts` adds it.
 
+### Over the serial console
+
+Instead of `host`, `serial_device` names the serial port the switch's
+console is attached to (`serial_baud` defaults to 9600, 8N1). The
+provider presses Enter on the console, answers its login questions
+if it asks any, and, where the console lands at operator level
+(`core0>`), runs `enable` with the same `username` and `password`. It
+picks up a session left logged in (leaving a configuration context
+with `end`), and logs out when done, without saving. The console
+still works when the network path to the switch does not, so it is
+the safe way to make changes that may cut the provider off, such as
+the management VLAN. The provider holds the port exclusively while it
+runs; close any terminal program on it first. `AOSS_SERIAL_DEVICE`
+and `AOSS_SERIAL_BAUD` set the same from the environment.
+
+At 9600 baud the console is much slower than SSH: every `show` crawls
+across the line, and the `aoss_interfaces` data source reads each port
+separately, about two seconds a port. Expect a plan to take a minute or
+more where SSH takes seconds.
 
 ## Example Usage
 

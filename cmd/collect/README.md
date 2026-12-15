@@ -6,7 +6,8 @@ writing parsers and TextFSM templates:
 - `session.transcript` - every byte in both directions, as a bowden
   transcript. This is what the replay tests run against. Each section
   of the run is marked with an `N` event. The password never appears:
-  SSH authenticates before the shell starts.
+  SSH authenticates before the shell starts, and on the console it is
+  written as a secret.
 - `prompts.log` - the prompt seen in each mode
 - `errors.log` - the switch's response to deliberately bad commands, in
   privileged exec and configuration mode (the source of the platform's
@@ -76,7 +77,7 @@ export AOSS_OUT=/tmp/aoss_capture   # required; outside the repository
 export AOSS_PORT=22
 export AOSS_INTERFACE=1        # interface to visit (default 1, always present)
 export AOSS_VLAN=1             # VLAN to visit (default 1, always present)
-export AOSS_TRANSPORT=ssh      # "ssh" (default) or "exec", see below
+export AOSS_TRANSPORT=ssh      # "ssh" (default), "exec" or "serial", see below
 export AOSS_KNOWN_HOSTS=...    # default ~/.ssh/known_hosts
 
 go run ./cmd/collect
@@ -104,6 +105,21 @@ directories are the unit of comparison.
 - `exec` - runs the local `ssh` binary, so it uses your `~/.ssh/config`
   (jump hosts, ciphers, keys). The password is passed through
   `SSH_ASKPASS`: the collector binary answers ssh's prompt itself.
+- `serial` - the switch's serial console. Set the port (and the speed,
+  if not 9600) in place of `AOSS_HOST`; setting `AOSS_SERIAL_DEVICE`
+  implies this transport:
+
+  ```sh
+  export AOSS_SERIAL_DEVICE=/dev/serial/by-id/usb-FTDI_...-if00-port0
+  export AOSS_SERIAL_BAUD=9600
+  ```
+
+  The login is typed in the session: the username appears in the
+  transcript (and its `@username` header, which the replay needs);
+  the password is written as a secret and does not. The console
+  prints a few characters per read, so a transcript's output is split
+  across many events: scrub it by decoding and re-encoding it, not
+  with `sed`.
 
 ## Troubleshooting
 

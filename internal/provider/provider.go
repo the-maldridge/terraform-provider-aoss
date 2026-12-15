@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
 	"github.com/hashicorp/terraform-plugin-framework/datasource"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/provider"
@@ -19,10 +20,14 @@ import (
 // Config holds the validated provider configuration, shared with resources
 // and data sources through their Configure calls.
 type Config struct {
-	Host     string
-	Username string
-	Password string
-	// IdleTimeout is how long the SSH session stays open with nothing to
+	Host string
+	// SerialDevice, when set, connects over the switch's serial console
+	// instead of SSH to Host; SerialBaud is its speed (0: 9600).
+	SerialDevice string
+	SerialBaud   int
+	Username     string
+	Password     string
+	// IdleTimeout is how long the session stays open with nothing to
 	// do; 0 closes it after every operation.
 	IdleTimeout time.Duration
 	// SaveConfig runs "write memory" after changes; see useSwitch.
@@ -52,9 +57,11 @@ type aossProvider struct {
 }
 
 type providerModel struct {
-	Host     types.String `tfsdk:"host"`
-	Username types.String `tfsdk:"username"`
-	Password types.String `tfsdk:"password"`
+	Host         types.String `tfsdk:"host"`
+	SerialDevice types.String `tfsdk:"serial_device"`
+	SerialBaud   types.Int64  `tfsdk:"serial_baud"`
+	Username     types.String `tfsdk:"username"`
+	Password     types.String `tfsdk:"password"`
 
 	SessionIdleTimeout types.String `tfsdk:"session_idle_timeout"`
 	SaveConfig         types.Bool   `tfsdk:"save_config"`
@@ -77,11 +84,24 @@ func (p *aossProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp 
 		Attributes: map[string]schema.Attribute{
 			"host": schema.StringAttribute{
 				Optional:    true,
-				Description: "The hostname or IP address of the switch to configure. May also be set with the AOSS_HOST environment variable.",
+				Description: "The hostname or IP address of the switch to configure, over SSH. Set this or `serial_device`. May also be set with the AOSS_HOST environment variable.",
+			},
+			"serial_device": schema.StringAttribute{
+				Optional: true,
+				Description: "The serial port the switch's console is attached to, such as `/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_...-if00-port0` " +
+					"(a `/dev/serial/by-id` name stays the same when USB adapters renumber). Set this or `host`. " +
+					"The provider logs in on the console and runs `enable` with `username` and `password`, and takes the line for itself while it runs: " +
+					"close any terminal program attached to it first. Linux, macOS and the BSDs only. May also be set with the AOSS_SERIAL_DEVICE environment variable.",
+			},
+			"serial_baud": schema.Int64Attribute{
+				Optional: true,
+				Description: "The console speed, with 8 data bits, no parity and 1 stop bit. Defaults to 9600, the AOS-S default. " +
+					"May also be set with the AOSS_SERIAL_BAUD environment variable.",
+				Validators: []validator.Int64{int64validator.AtLeast(1)},
 			},
 			"username": schema.StringAttribute{
 				Optional:    true,
-				Description: "The username used to authenticate to the switch. May also be set with the AOSS_USERNAME environment variable.",
+				Description: "The username used to authenticate to the switch, a manager-level user. May also be set with the AOSS_USERNAME environment variable.",
 			},
 			"password": schema.StringAttribute{
 				Optional:    true,
@@ -90,7 +110,7 @@ func (p *aossProvider) Schema(_ context.Context, _ provider.SchemaRequest, resp 
 			},
 			"session_idle_timeout": schema.StringAttribute{
 				Optional: true,
-				Description: "How long to keep the SSH session to the switch open with nothing to do, as a duration such as \"5s\" or \"1m\". " +
+				Description: "How long to keep the session to the switch open with nothing to do, as a duration such as \"5s\" or \"1m\". " +
 					"Terraform runs resource operations back to back, so keeping the session open lets them share one login; " +
 					"a longer value holds one of the switch's SSH sessions for longer. \"0s\" logs in and out for every operation. " +
 					"Defaults to \"5s\". May also be set with the AOSS_SESSION_IDLE_TIMEOUT environment variable.",
@@ -132,10 +152,25 @@ func (p *aossProvider) Configure(ctx context.Context, req provider.ConfigureRequ
 		return v.ValueString()
 	}
 	cfg := &Config{
-		Host:     value("host", m.Host, "AOSS_HOST"),
-		Username: value("username", m.Username, "AOSS_USERNAME"),
-		Password: value("password", m.Password, "AOSS_PASSWORD"),
-		dial:     p.dial,
+		Host:         value("host", m.Host, "AOSS_HOST"),
+		SerialDevice: value("serial_device", m.SerialDevice, "AOSS_SERIAL_DEVICE"),
+		Username:     value("username", m.Username, "AOSS_USERNAME"),
+		Password:     value("password", m.Password, "AOSS_PASSWORD"),
+		dial:         p.dial,
+	}
+	switch {
+	case m.SerialBaud.IsUnknown():
+		resp.Diagnostics.AddAttributeError(path.Root("serial_baud"), "Unknown provider configuration",
+			"serial_baud is not known until apply. Set it statically or via the AOSS_SERIAL_BAUD environment variable.")
+	case !m.SerialBaud.IsNull():
+		cfg.SerialBaud = int(m.SerialBaud.ValueInt64())
+	case os.Getenv("AOSS_SERIAL_BAUD") != "":
+		v, err := strconv.Atoi(os.Getenv("AOSS_SERIAL_BAUD"))
+		if err != nil || v < 1 {
+			resp.Diagnostics.AddAttributeError(path.Root("serial_baud"), "Invalid provider configuration",
+				fmt.Sprintf("AOSS_SERIAL_BAUD must be a positive number, got %q", os.Getenv("AOSS_SERIAL_BAUD")))
+		}
+		cfg.SerialBaud = v
 	}
 	idle := value("session_idle_timeout", m.SessionIdleTimeout, "AOSS_SESSION_IDLE_TIMEOUT")
 	switch {
@@ -217,8 +252,10 @@ func validateIdleTimeout(s string) error {
 
 func (c *Config) validate() error {
 	switch {
-	case c.Host == "":
-		return fmt.Errorf("host must be set in the provider configuration or via the AOSS_HOST environment variable")
+	case c.Host != "" && c.SerialDevice != "":
+		return fmt.Errorf("host and serial_device are both set; set one: host connects over SSH, serial_device over the console")
+	case c.Host == "" && c.SerialDevice == "":
+		return fmt.Errorf("host (or serial_device, for the console) must be set in the provider configuration or via the AOSS_HOST (AOSS_SERIAL_DEVICE) environment variable")
 	case c.Username == "":
 		return fmt.Errorf("username must be set in the provider configuration or via the AOSS_USERNAME environment variable")
 	case c.Password == "":

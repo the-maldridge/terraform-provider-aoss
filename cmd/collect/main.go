@@ -15,8 +15,13 @@
 // Optional:
 //
 //	AOSS_PORT         SSH port (default 22)
-//	AOSS_TRANSPORT    "ssh" (default, the built-in client) or "exec" (the
-//	                  system ssh binary, with your ~/.ssh/config)
+//	AOSS_TRANSPORT    "ssh" (default, the built-in client), "exec" (the
+//	                  system ssh binary, with your ~/.ssh/config) or
+//	                  "serial" (the console; AOSS_HOST is then not used)
+//	AOSS_SERIAL_DEVICE  console port for "serial", such as
+//	                  /dev/serial/by-id/usb-FTDI_...; setting it implies
+//	                  AOSS_TRANSPORT=serial
+//	AOSS_SERIAL_BAUD  console speed (default 9600)
 //	AOSS_KNOWN_HOSTS  known_hosts file (default ~/.ssh/known_hosts)
 //	AOSS_INTERFACE    interface to visit (default 1)
 //	AOSS_VLAN         VLAN to visit (default 1)
@@ -56,9 +61,26 @@ func main() {
 		Password:   os.Getenv("AOSS_PASSWORD"),
 		Transport:  envOr("AOSS_TRANSPORT", client.TransportSSH),
 		KnownHosts: os.Getenv("AOSS_KNOWN_HOSTS"),
+
+		SerialDevice: os.Getenv("AOSS_SERIAL_DEVICE"),
+	}
+	if cfg.SerialDevice != "" {
+		cfg.Transport = client.TransportSerial
+	}
+	if b := os.Getenv("AOSS_SERIAL_BAUD"); b != "" {
+		n, err := strconv.Atoi(b)
+		if err != nil {
+			fatal("AOSS_SERIAL_BAUD", err)
+		}
+		cfg.Baud = n
+	}
+	// device names the switch end in the transcript and messages.
+	device, deviceEnv := cfg.Host, "AOSS_HOST"
+	if cfg.Transport == client.TransportSerial {
+		device, deviceEnv = cfg.SerialDevice, "AOSS_SERIAL_DEVICE"
 	}
 	out := os.Getenv("AOSS_OUT")
-	for name, v := range map[string]string{"AOSS_HOST": cfg.Host, "AOSS_USERNAME": cfg.Username, "AOSS_PASSWORD": cfg.Password, "AOSS_OUT": out} {
+	for name, v := range map[string]string{deviceEnv: device, "AOSS_USERNAME": cfg.Username, "AOSS_PASSWORD": cfg.Password, "AOSS_OUT": out} {
 		if v == "" {
 			fatal("missing environment", fmt.Errorf("%s must be set", name))
 		}
@@ -86,10 +108,15 @@ func main() {
 	cfg.Record = rec
 	cfg.RecordHeader = []transcript.Field{
 		{Key: "platform", Value: "hp_aoss"},
-		{Key: "device", Value: cfg.Host},
+		{Key: "device", Value: device},
 		{Key: "transport", Value: cfg.Transport},
 		{Key: "source", Value: "cmd/collect"},
 		{Key: "recorded", Value: time.Now().UTC().Format(time.RFC3339)},
+	}
+	if cfg.Transport == client.TransportSerial {
+		// The console login types the username in the session; a
+		// replay needs it to match the recorded write.
+		cfg.RecordHeader = append(cfg.RecordHeader, transcript.Field{Key: "username", Value: cfg.Username})
 	}
 
 	cl, err := client.New(cfg)
@@ -100,7 +127,7 @@ func main() {
 	defer cancel()
 	if err := cl.Open(ctx); err != nil {
 		fmt.Fprintf(os.Stderr, "hint: %s ends where the login stopped\n", recPath)
-		fatal("opening session to "+cfg.Host, err)
+		fatal("opening session to "+device, err)
 	}
 	got := client.Collect(ctx, cl, opts)
 	if err := cl.Close(ctx); err != nil {

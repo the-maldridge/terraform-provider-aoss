@@ -718,3 +718,21 @@ func TestSaveConfigAfterFailedChange(t *testing.T) {
 		t.Fatalf("dials = %d, want 2 (the failed session is not reused)", dials)
 	}
 }
+
+func TestCloseSessions(t *testing.T) {
+	f := &fakeSwitch{shows: map[string]string{"show version": "v"}}
+	cfg := newFakeConfigIdle(f, time.Hour)
+	if err := useSwitch(context.Background(), cfg, func(s *session) error {
+		_, err := s.Show(context.Background(), "show version")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, closes, _ := f.stats(); closes != 0 {
+		t.Fatalf("closed %d times before CloseSessions; the session should be kept open", closes)
+	}
+	CloseSessions()
+	if _, closes, _ := f.stats(); closes != 1 || cfg.state.conn != nil {
+		t.Fatalf("closes = %d, conn = %v; want the kept-open session closed", closes, cfg.state.conn)
+	}
+}

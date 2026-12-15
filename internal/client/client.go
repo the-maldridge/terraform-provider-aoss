@@ -22,6 +22,7 @@ import (
 	"github.com/the-maldridge/bowden/transcript"
 	"github.com/the-maldridge/bowden/transport"
 	bexec "github.com/the-maldridge/bowden/transport/exec"
+	bserial "github.com/the-maldridge/bowden/transport/serial"
 	bssh "github.com/the-maldridge/bowden/transport/ssh"
 )
 
@@ -35,7 +36,15 @@ const (
 	// ~/.ssh/config, keys and known_hosts. A program that uses it with a
 	// password must call exec.AskpassMain first thing in main.
 	TransportExec = "exec"
+	// TransportSerial is the switch's serial console, at
+	// Config.SerialDevice. There is no login at the transport: the
+	// session logs in itself, as the console asks (see consoleOnOpen).
+	TransportSerial = "serial"
 )
+
+// DefaultBaud is the console speed of AOS-S switches out of the box,
+// 9600 8N1, at which core0's console answers.
+const DefaultBaud = 9600
 
 // Config holds everything needed to open a session to a switch.
 type Config struct {
@@ -46,15 +55,23 @@ type Config struct {
 	// Username and Password log in.
 	Username string
 	Password string
-	// Transport is TransportSSH (the default) or TransportExec.
+	// Transport is TransportSSH (the default), TransportExec or
+	// TransportSerial.
 	Transport string
+	// SerialDevice is the console's serial port for TransportSerial,
+	// best given as a stable /dev/serial/by-id/... name.
+	SerialDevice string
+	// Baud is the console speed; 0 means DefaultBaud. The line is
+	// always 8N1 without flow control.
+	Baud int
 	// KnownHosts is the known_hosts file the SSH transport checks the
 	// host key against. Empty means ~/.ssh/known_hosts. The exec
 	// transport uses ssh's own setting unless this is set.
 	KnownHosts string
 	// Record, when set, receives a transcript of the session: every byte
-	// in both directions, the password excepted (it never enters the
-	// session: SSH authenticates before the shell starts).
+	// in both directions, the password excepted (SSH authenticates
+	// before the shell starts; on the console it is written as a
+	// secret, which the transcript does not keep).
 	Record io.Writer
 	// RecordHeader is written at the top of the transcript.
 	RecordHeader []transcript.Field
@@ -93,6 +110,18 @@ func New(cfg Config) (*Client, error) {
 			Password:   cfg.Password,
 			KnownHosts: kh,
 		}
+	case TransportSerial:
+		if cfg.SerialDevice == "" {
+			return nil, errors.New("aoss: the serial transport needs a serial device")
+		}
+		if cfg.Baud == 0 {
+			cfg.Baud = DefaultBaud
+		}
+		// Exclusive (the default): one program at a time types on a
+		// console. Not HangupOnClose: dropping DTR resets some
+		// adapters, and the switch does not log out on it anyway.
+		d = bserial.Config{Device: cfg.SerialDevice, Baud: cfg.Baud}
+		return &Client{dial: d.Dial, cfg: cfg, label: cfg.SerialDevice}, nil
 	case TransportExec:
 		d = bexec.Config{
 			Host:       cfg.Host,
@@ -102,7 +131,7 @@ func New(cfg Config) (*Client, error) {
 			KnownHosts: cfg.KnownHosts,
 		}
 	default:
-		return nil, fmt.Errorf("aoss: unknown transport %q (expected %q or %q)", cfg.Transport, TransportSSH, TransportExec)
+		return nil, fmt.Errorf("aoss: unknown transport %q (expected %q, %q or %q)", cfg.Transport, TransportSSH, TransportExec, TransportSerial)
 	}
 	return &Client{dial: d.Dial, cfg: cfg, label: cfg.Host}, nil
 }
@@ -127,11 +156,29 @@ func NewFromFixture(path string, chunking transcript.Chunking) (*Client, error) 
 
 func newReplay(tr *transcript.Transcript, chunking transcript.Chunking, label string) *Client {
 	rp := transcript.NewReplayer(tr, transcript.ReplayOptions{Chunking: chunking})
+	// A console recording logs in inside the session, so the replay
+	// needs the transport and the username it typed (the password is a
+	// secret write, matched whatever it is).
+	cfg := Config{}
+	cfg.Transport, _ = tr.Get("transport")
+	cfg.Username, _ = tr.Get("username")
 	return &Client{
 		dial:  func(context.Context) (transport.Conn, error) { return rp, nil },
+		cfg:   cfg,
 		rp:    rp,
 		label: label,
 	}
+}
+
+// console reports whether the session runs over the serial console.
+func (cl *Client) console() bool { return cl.cfg.Transport == TransportSerial }
+
+// platform is the AOS-S platform for this client's transport.
+func (cl *Client) platform() *bowden.Platform {
+	if cl.console() {
+		return consolePlatform(cl.cfg.Username, cl.cfg.Password)
+	}
+	return platform()
 }
 
 // Open connects, logs in and gets the session to a privileged exec
@@ -151,7 +198,7 @@ func (cl *Client) Open(ctx context.Context) error {
 		conn = cl.rec
 	}
 	cl.conn = conn
-	s, err := bowden.Open(ctx, conn, platform(), bowden.Options{})
+	s, err := bowden.Open(ctx, conn, cl.platform(), bowden.Options{})
 	if err != nil {
 		return fmt.Errorf("aoss: opening session to %s: %w", cl.label, err)
 	}
@@ -235,6 +282,14 @@ func (cl *Client) Enter(ctx context.Context, mode string) error {
 	return nil
 }
 
+// newline is what ends a line: the console takes "\r", SSH "\n".
+func (cl *Client) newline() string {
+	if cl.console() {
+		return consoleNewline
+	}
+	return "\n"
+}
+
 // Prompt sends an empty line and returns the prompt that answers it,
 // without trailing spaces. The provider checks it before reusing an
 // idle session. A line that is not a known prompt is an error.
@@ -243,7 +298,7 @@ func (cl *Client) Prompt(ctx context.Context) (string, error) {
 		return "", errors.New("aoss: session is not open")
 	}
 	cl.s.Channel().Discard()
-	if err := cl.s.Channel().Write(ctx, []byte("\n")); err != nil {
+	if err := cl.s.Channel().Write(ctx, []byte(cl.newline())); err != nil {
 		return "", fmt.Errorf("aoss: probing: %w", err)
 	}
 	r, err := cl.s.WaitPrompt(ctx)
@@ -295,7 +350,7 @@ func (cl *Client) SendConfig(ctx context.Context, input string) error {
 // NeedsVLANDeleteConfirm); it is then answered once, if it is asked, and
 // the command is done at the next prompt either way.
 //
-// The answer is "Y" and a return. AOS-S's (y/n) questions take a single
+// The answer is "Y" and a return (the line's newline). AOS-S's (y/n) questions take a single
 // key and ignore a bare return (seen at logout on core0), so the return
 // is harmless.
 //
@@ -313,7 +368,7 @@ func (cl *Client) RemoveVLAN(ctx context.Context, id int, confirm bool) error {
 		_, err = cl.s.Dialog(ctx, ModeConfig, cmd, channel.Step{
 			Name: "confirm",
 			When: channel.Contains(`(?i)\[y/n\]`),
-			Send: "Y\n",
+			Send: "Y" + cl.newline(),
 			Raw:  true,
 			Once: true,
 		})

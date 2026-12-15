@@ -21,6 +21,8 @@ func main() {
 		Address: "registry.terraform.io/the-maldridge/aoss",
 		Debug:   debug,
 	})
+	// Log out of a session kept open for reuse; see CloseSessions.
+	provider.CloseSessions()
 	if err != nil {
 		log.Fatal(err)
 	}

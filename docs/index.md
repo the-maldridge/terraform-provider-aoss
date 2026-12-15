@@ -22,6 +22,25 @@ The switch's SSH host key must already be trusted.  It is checked
 against `~/.ssh/known_hosts`, or the file named by `AOSS_KNOWN_HOSTS`;
 `ssh-keyscan <host> >> ~/.ssh/known_hosts` adds it.
 
+### Over the serial console
+
+Instead of `host`, `serial_device` names the serial port the switch's
+console is attached to (`serial_baud` defaults to 9600, 8N1). The
+provider presses Enter on the console, answers its login questions
+if it asks any, and, where the console lands at operator level
+(`core0>`), runs `enable` with the same `username` and `password`. It
+picks up a session left logged in (leaving a configuration context
+with `end`), and logs out when done, without saving. The console
+still works when the network path to the switch does not, so it is
+the safe way to make changes that may cut the provider off, such as
+the management VLAN. The provider holds the port exclusively while it
+runs; close any terminal program on it first. `AOSS_SERIAL_DEVICE`
+and `AOSS_SERIAL_BAUD` set the same from the environment.
+
+At 9600 baud the console is much slower than SSH: every `show` crawls
+across the line, and the `aoss_interfaces` data source reads each port
+separately, about two seconds a port. Expect a plan to take a minute or
+more where SSH takes seconds.
 
 ## Example Usage
 
@@ -38,8 +57,10 @@ provider "aoss" {
 
 ### Optional
 
-- `host` (String) The hostname or IP address of the switch to configure. May also be set with the AOSS_HOST environment variable.
+- `host` (String) The hostname or IP address of the switch to configure, over SSH. Set this or `serial_device`. May also be set with the AOSS_HOST environment variable.
 - `password` (String, Sensitive) The password used to authenticate to the switch. May also be set with the AOSS_PASSWORD environment variable.
 - `save_config` (Boolean) Save the running config to the startup config (`write memory`) once the changes Terraform makes are done, so they survive a reboot. The save runs when a change finishes and no other operation is waiting for the switch, so a batch of changes is saved once, at the end. Terraform starts a resource only after the resources it depends on are done, so a configuration with dependencies may save more than once. A failed save fails the operation that ran it, and the change is retried on the next apply. This saves the whole running config, including changes made outside Terraform. Defaults to false: changes are made to the running config only. May also be set with the AOSS_SAVE_CONFIG environment variable.
-- `session_idle_timeout` (String) How long to keep the SSH session to the switch open with nothing to do, as a duration such as "5s" or "1m". Terraform runs resource operations back to back, so keeping the session open lets them share one login; a longer value holds one of the switch's SSH sessions for longer. "0s" logs in and out for every operation. Defaults to "5s". May also be set with the AOSS_SESSION_IDLE_TIMEOUT environment variable.
-- `username` (String) The username used to authenticate to the switch. May also be set with the AOSS_USERNAME environment variable.
+- `serial_baud` (Number) The console speed, with 8 data bits, no parity and 1 stop bit. Defaults to 9600, the AOS-S default. May also be set with the AOSS_SERIAL_BAUD environment variable.
+- `serial_device` (String) The serial port the switch's console is attached to, such as `/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_...-if00-port0` (a `/dev/serial/by-id` name stays the same when USB adapters renumber). Set this or `host`. The provider logs in on the console and runs `enable` with `username` and `password`, and takes the line for itself while it runs: close any terminal program attached to it first. Linux, macOS and the BSDs only. May also be set with the AOSS_SERIAL_DEVICE environment variable.
+- `session_idle_timeout` (String) How long to keep the session to the switch open with nothing to do, as a duration such as "5s" or "1m". Terraform runs resource operations back to back, so keeping the session open lets them share one login; a longer value holds one of the switch's SSH sessions for longer. "0s" logs in and out for every operation. Defaults to "5s". May also be set with the AOSS_SESSION_IDLE_TIMEOUT environment variable.
+- `username` (String) The username used to authenticate to the switch, a manager-level user. May also be set with the AOSS_USERNAME environment variable.

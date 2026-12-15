@@ -53,14 +53,18 @@ type switchClient interface {
 // dialSwitch builds and opens a session to the switch in cfg. The context
 // covers only the login; the session outlives it.
 //
-// The switch's host key is checked against ~/.ssh/known_hosts, or the
-// file AOSS_KNOWN_HOSTS names.
+// Over SSH the switch's host key is checked against ~/.ssh/known_hosts,
+// or the file AOSS_KNOWN_HOSTS names; with a serial device the session
+// runs on the console instead.
 func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
 	cl, err := client.New(client.Config{
-		Host:       cfg.Host,
-		Username:   cfg.Username,
-		Password:   cfg.Password,
-		KnownHosts: os.Getenv("AOSS_KNOWN_HOSTS"),
+		Host:         cfg.Host,
+		Username:     cfg.Username,
+		Password:     cfg.Password,
+		KnownHosts:   os.Getenv("AOSS_KNOWN_HOSTS"),
+		SerialDevice: cfg.SerialDevice,
+		Baud:         cfg.SerialBaud,
+		Transport:    transport(cfg),
 	})
 	if err != nil {
 		return nil, err
@@ -70,6 +74,14 @@ func dialSwitch(ctx context.Context, cfg *Config) (switchClient, error) {
 		return nil, err
 	}
 	return cl, nil
+}
+
+// transport is the client transport cfg asks for.
+func transport(cfg *Config) string {
+	if cfg.SerialDevice != "" {
+		return client.TransportSerial
+	}
+	return client.TransportSSH
 }
 
 // switchState is the per-provider-instance switch state: the show cache
@@ -103,6 +115,29 @@ type switchState struct {
 	conn      switchClient
 	idleTimer *time.Timer
 	idleGen   uint64
+}
+
+// states are the switch states of every configured provider in this
+// process, so CloseSessions can reach them. Guarded by switchMu.
+var states []*switchState
+
+// CloseSessions logs out of every session still kept open, and keeps
+// none open from then on. The plugin's main calls it when Terraform
+// stops the plugin, which happens before an idle timeout runs out. Over
+// SSH an abandoned session ends with the connection; on the serial
+// console it would stay logged in, as a manager, for whoever uses the
+// console next.
+func CloseSessions() {
+	switchMu.Lock()
+	defer switchMu.Unlock()
+	for _, st := range states {
+		st.idleGen++
+		if st.idleTimer != nil {
+			st.idleTimer.Stop()
+			st.idleTimer = nil
+		}
+		st.closeConn()
+	}
 }
 
 // closeConn closes and forgets the kept-open session, if any.
@@ -273,6 +308,7 @@ func useSwitch(ctx context.Context, cfg *Config, fn func(*session) error) error 
 
 	if cfg.state == nil {
 		cfg.state = &switchState{}
+		states = append(states, cfg.state)
 	}
 	st := cfg.state
 	// Cancel any pending idle close: bumping the generation makes a timer

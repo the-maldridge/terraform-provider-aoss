@@ -14,12 +14,20 @@ import (
 
 const fixturePath = "../../fixtures/aoss_core0/session.transcript"
 
+// consoleFixturePath is core0 recorded by cmd/collect over its serial
+// console (9600 8N1) from a logged-out console, whose first Enter went
+// unanswered. The console prints a few characters per read, so this
+// replay also covers prompts and questions that arrive in pieces.
+const consoleFixturePath = "../../fixtures/aoss_core0_console/session.transcript"
+
 // replayFixtures are the recorded collector sessions: core0, a fully
-// configured switch recorded by cmd/collect.
+// configured switch recorded by cmd/collect, over SSH and over its
+// console.
 var replayFixtures = []struct {
 	name, path, host string
 }{
 	{"core0", fixturePath, "core0"},
+	{"core0_console", consoleFixturePath, "core0"},
 }
 
 // chunkings are the ways a replay can deliver recorded output. A session
